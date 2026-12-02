@@ -14,6 +14,8 @@ object SrsTelemetrySync {
         val rawWord = doc.getString("word")?.trim() ?: ""
         val cleanWord = GabAIUtils.sanitizeVocabularyWord(rawWord).ifBlank { rawWord }
         if (cleanWord.isBlank()) return null
+        val wordCount = cleanWord.split(Regex("\\s+")).count { it.isNotBlank() }
+        if (wordCount !in 1..4) return null
 
         val interval = doc.getLong("interval")?.toInt() ?: 0
         val rep = SrsScheduler.inferRepetition(doc.getLong("repetitionCount")?.toInt(), interval)

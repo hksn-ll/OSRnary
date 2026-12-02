@@ -11,6 +11,16 @@ import kotlin.math.min
 
 class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
+    data class SelectionPayload(
+        val selectedText: String,
+        val surroundingSentence: String,
+        val surroundingParagraph: String,
+        val isWholeParagraph: Boolean,
+        val selectedWordCount: Int,
+        val paragraphWordCount: Int,
+        val paragraphIndex: Int
+    )
+
     // 1. Setup Paints (Colors)
     private val boxPaint = Paint().apply {
         color = Color.argb(95, 108, 92, 231) // GabAI Purple (#6C5CE7) transparent
@@ -44,34 +54,52 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
         isAntiAlias = true
     }
 
-    // Idle State Paints (Soft Glowing Target Indicators)
+    // Idle State Paints (Soft Glowing Target Indicators & Clean Paragraph Region Outlines)
     private val idleBoxPaint = Paint().apply {
-        color = Color.argb(25, 129, 140, 248)
+        color = Color.argb(22, 129, 140, 248)
         style = Paint.Style.FILL
         isAntiAlias = true
     }
 
     private val idleStrokePaint = Paint().apply {
-        color = Color.argb(70, 165, 180, 252)
+        color = Color.argb(65, 165, 180, 252)
         style = Paint.Style.STROKE
         strokeWidth = 2f
         isAntiAlias = true
     }
 
-    // 2. Data Holders
+    private val paragraphFrameFillPaint = Paint().apply {
+        color = Color.argb(18, 99, 102, 241)
+        style = Paint.Style.FILL
+        isAntiAlias = true
+    }
+
+    private val paragraphFrameStrokePaint = Paint().apply {
+        color = Color.argb(95, 165, 180, 252)
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+        pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+        isAntiAlias = true
+    }
+
+    // 2. Reconstructed Data Holders (strictly ordered by paragraph -> line -> word)
     private data class WordBox(
         val text: String,
         val rect: RectF,
-        val blockText: String = "",
-        val lineText: String = ""
+        val paragraphIndex: Int,
+        val lineIndex: Int,
+        val cleanParagraphText: String
     )
-    private val allWords = mutableListOf<WordBox>() // We flatten the ML result into a simple list of words
+
+    private var reconstructedDoc = ParagraphOcrReconstructor.ReconstructedDocument(emptyList(), emptyList())
+    private val allWords = mutableListOf<WordBox>()
+    private val paragraphScreenRects = mutableListOf<RectF>()
 
     // Selection State
     private var startIndex = -1
     private var endIndex = -1
     private var onTouchStarted: (() -> Unit)? = null
-    private var onSelectionFinished: ((selectedText: String, surroundingSentence: String) -> Unit)? = null
+    private var onSelectionFinished: ((SelectionPayload) -> Unit)? = null
 
     // Selection Drag Mode
     private enum class DragMode { NONE, SELECTION, DRAG_START_HANDLE, DRAG_END_HANDLE }
@@ -88,9 +116,12 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
     private val density: Float
         get() = resources.displayMetrics.density
 
-    // 3. Receive Data from Activity
+    // 3. Receive Data from Activity (uses strictly transitive ParagraphOcrReconstructor)
     fun setTextResult(text: Text, imgWidth: Int, imgHeight: Int, viewWidth: Int, viewHeight: Int) {
         allWords.clear()
+        paragraphScreenRects.clear()
+        startIndex = -1
+        endIndex = -1
 
         // Calculate Scale to map image coordinates to screen coordinates
         scaleX = viewWidth.toFloat() / imgWidth.toFloat()
@@ -99,42 +130,88 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
         scaleX = scale
         scaleY = scale
 
-        // Calculate centering offset (because fitCenter puts black bars)
-        val offsetX = (viewWidth - (imgWidth * scale)) / 2
-        val offsetY = (viewHeight - (imgHeight * scale)) / 2
+        // Calculate centering offset (because fitCenter puts letterbox bars)
+        val offsetX = (viewWidth - (imgWidth * scale)) / 2f
+        val offsetY = (viewHeight - (imgHeight * scale)) / 2f
 
-        // Flatten the complex ML Kit data into words
-        for (block in text.textBlocks) {
-            val rawBlockText = block.text
-            for (line in block.lines) {
-                val rawLineText = line.text
-                for (element in line.elements) {
-                    element.boundingBox?.let { box ->
-                        val screenRect = RectF(
-                            (box.left * scale) + offsetX,
-                            (box.top * scale) + offsetY,
-                            (box.right * scale) + offsetX,
-                            (box.bottom * scale) + offsetY
-                        )
-                        allWords.add(WordBox(element.text, screenRect, rawBlockText, rawLineText))
-                    }
-                }
-            }
+        reconstructedDoc = ParagraphOcrReconstructor.reconstructFromMlKit(
+            visionText = text,
+            scale = scale,
+            offsetX = offsetX,
+            offsetY = offsetY
+        )
+
+        for (para in reconstructedDoc.paragraphs) {
+            paragraphScreenRects.add(
+                RectF(
+                    para.bounds.left - 6f * density,
+                    para.bounds.top - 4f * density,
+                    para.bounds.right + 6f * density,
+                    para.bounds.bottom + 4f * density
+                )
+            )
         }
 
-        // Sort into geometric natural reading order (top-to-bottom, left-to-right)
-        allWords.sortWith { a, b ->
-            val yDiff = a.rect.centerY() - b.rect.centerY()
-            val lineHeight = min(a.rect.height(), b.rect.height())
-            if (kotlin.math.abs(yDiff) < lineHeight * 0.5f) {
-                a.rect.left.compareTo(b.rect.left)
-            } else {
-                a.rect.centerY().compareTo(b.rect.centerY())
-            }
+        for (w in reconstructedDoc.words) {
+            val paraText = reconstructedDoc.paragraphs.getOrNull(w.paragraphIndex)?.cleanText ?: w.text
+            allWords.add(
+                WordBox(
+                    text = w.text,
+                    rect = RectF(w.rect.left, w.rect.top, w.rect.right, w.rect.bottom),
+                    paragraphIndex = w.paragraphIndex,
+                    lineIndex = w.lineIndexInParagraph,
+                    cleanParagraphText = paraText
+                )
+            )
         }
 
         startIdleAnimation()
         invalidate()
+    }
+
+    fun hasMultiWordParagraph(): Boolean {
+        return reconstructedDoc.paragraphs.any { it.wordCount >= 4 }
+    }
+
+    fun getMainParagraphWordCount(): Int {
+        val idx = ParagraphOcrReconstructor.findMainParagraphIndex(reconstructedDoc.paragraphs, height.toFloat())
+        return reconstructedDoc.paragraphs.getOrNull(idx)?.wordCount ?: 0
+    }
+
+    /**
+     * Snaps the highlight cleanly to the entire enclosing paragraph of the current selection
+     * (or the main detected paragraph if nothing is selected yet).
+     */
+    fun selectCurrentParagraph(): Boolean {
+        if (reconstructedDoc.paragraphs.isEmpty()) return false
+        val anchor = if (startIndex in allWords.indices) {
+            allWords[startIndex].paragraphIndex
+        } else {
+            ParagraphOcrReconstructor.findMainParagraphIndex(reconstructedDoc.paragraphs, height.toFloat())
+        }
+        return selectParagraphByIndex(anchor)
+    }
+
+    /**
+     * 1-tap full-paragraph capture: highlights the primary body paragraph on screen cleanly.
+     */
+    fun selectMainParagraph(): Boolean {
+        if (reconstructedDoc.paragraphs.isEmpty()) return false
+        val mainIdx = ParagraphOcrReconstructor.findMainParagraphIndex(reconstructedDoc.paragraphs, height.toFloat())
+        return selectParagraphByIndex(mainIdx)
+    }
+
+    private fun selectParagraphByIndex(paragraphIndex: Int): Boolean {
+        val para = reconstructedDoc.paragraphs.getOrNull(paragraphIndex) ?: return false
+        if (para.startWordIndex !in allWords.indices || para.endWordIndex !in allWords.indices) return false
+        onTouchStarted?.invoke()
+        startIndex = para.startWordIndex
+        endIndex = para.endWordIndex
+        currentDragMode = DragMode.NONE
+        performHapticTick()
+        invalidate()
+        emitSelection(forceWholeParagraph = true)
+        return true
     }
 
     fun startIdleAnimation() {
@@ -164,9 +241,10 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
         stopIdleAnimation()
     }
 
-    fun setOnSelectionListener(action: (selectedText: String, surroundingSentence: String) -> Unit) {
+    fun setOnSelectionListener(action: (SelectionPayload) -> Unit) {
         onSelectionFinished = action
     }
+
     fun setOnTouchStartListener(action: () -> Unit) {
         onTouchStarted = action
     }
@@ -250,7 +328,6 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
                                     invalidate()
                                 }
                             } else {
-                                // Dragged past the end handle: seamlessly flip roles
                                 val oldEnd = endIndex
                                 startIndex = oldEnd
                                 endIndex = nearest
@@ -267,7 +344,6 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
                                     invalidate()
                                 }
                             } else {
-                                // Dragged before the start handle: seamlessly flip roles
                                 val oldStart = startIndex
                                 endIndex = oldStart
                                 startIndex = nearest
@@ -291,11 +367,7 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (startIndex != -1 && endIndex != -1 && allWords.isNotEmpty()) {
-                    val first = min(startIndex, endIndex)
-                    val last = max(startIndex, endIndex)
-                    val selectedText = buildSelectedString()
-                    val sentence = extractSurroundingSentence(first, selectedText)
-                    onSelectionFinished?.invoke(selectedText, sentence)
+                    emitSelection(forceWholeParagraph = false)
                 }
                 currentDragMode = DragMode.NONE
                 return true
@@ -304,30 +376,57 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
         return super.onTouchEvent(event)
     }
 
-    // Helper: Extract enclosing complete sentence bounded by . ? ! without arbitrary truncation
-    private fun extractSurroundingSentence(wordIndex: Int, selectedText: String): String {
-        if (wordIndex !in allWords.indices) return selectedText
-        val block = allWords[wordIndex].blockText
-        if (block.isBlank()) return selectedText
+    private fun emitSelection(forceWholeParagraph: Boolean) {
+        if (startIndex !in allWords.indices || endIndex !in allWords.indices) return
+        val first = min(startIndex, endIndex)
+        val last = max(startIndex, endIndex)
 
-        // Split into candidate sentences using punctuation lookbehind
-        val sentences = block.split(Regex("(?<=[.?!\\n])\\s+"))
-        for (candidate in sentences) {
-            val clean = candidate.trim().replace("\n", " ")
-            if (clean.contains(selectedText, ignoreCase = true)) {
-                return clean // Return complete, un-severed sentence
-            }
+        val selectedText = ParagraphOcrReconstructor.buildSelectionText(reconstructedDoc.words, first, last)
+        if (selectedText.isBlank()) return
+
+        val startPara = reconstructedDoc.paragraphForWord(first)
+        val endPara = reconstructedDoc.paragraphForWord(last)
+        val sameParagraph = startPara != null && endPara != null && startPara.paragraphIndex == endPara.paragraphIndex
+
+        val surroundingParagraph = when {
+            sameParagraph -> startPara!!.cleanText
+            startPara != null && endPara != null -> selectedText
+            else -> selectedText
         }
 
-        val line = allWords[wordIndex].lineText.trim().replace("\n", " ")
-        if (line.contains(selectedText, ignoreCase = true)) {
-            return line
+        val selectedWordCount = selectedText.split(Regex("\\s+")).count { it.isNotBlank() }
+        val paragraphWordCount = surroundingParagraph.split(Regex("\\s+")).count { it.isNotBlank() }
+        val sentenceCount = ParagraphOcrReconstructor.splitIntoSentences(selectedText).size
+
+        val spansWholeParagraph = sameParagraph && startPara != null &&
+            first <= startPara.startWordIndex && last >= startPara.endWordIndex && startPara.wordCount >= 6
+
+        val isWholeParagraph = forceWholeParagraph ||
+            spansWholeParagraph ||
+            !sameParagraph ||
+            selectedWordCount >= 25 ||
+            (selectedWordCount >= 16 && sentenceCount >= 2)
+
+        val surroundingSentence = if (isWholeParagraph) {
+            surroundingParagraph
+        } else {
+            ParagraphOcrReconstructor.extractEnclosingSentence(surroundingParagraph, selectedText)
         }
 
-        return block.trim().replace("\n", " ")
+        onSelectionFinished?.invoke(
+            SelectionPayload(
+                selectedText = selectedText,
+                surroundingSentence = surroundingSentence,
+                surroundingParagraph = surroundingParagraph,
+                isWholeParagraph = isWholeParagraph,
+                selectedWordCount = selectedWordCount,
+                paragraphWordCount = paragraphWordCount,
+                paragraphIndex = startPara?.paragraphIndex ?: 0
+            )
+        )
     }
 
-    // 5. Drawing (The Visuals)
+    // 5. Drawing (Clean Row-Merged Highlight Bands + Subtle Paragraph Frames)
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
@@ -335,11 +434,35 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
             val first = min(startIndex, endIndex)
             val last = max(startIndex, endIndex)
 
-            // Draw highlight for every word in range
+            // Merge selected words by (paragraphIndex, lineIndex) into smooth continuous row bars
+            val rowRects = linkedMapOf<Long, RectF>()
+            val padX = 2.5f * density
+            val padY = 1.5f * density
             for (i in first..last) {
-                val box = allWords[i].rect
-                canvas.drawRoundRect(box, 10f * density, 10f * density, boxPaint)
-                canvas.drawRoundRect(box, 10f * density, 10f * density, boxStrokePaint)
+                val w = allWords[i]
+                val rowKey = (w.paragraphIndex.toLong() shl 20) or w.lineIndex.toLong()
+                val existing = rowRects[rowKey]
+                if (existing == null) {
+                    rowRects[rowKey] = RectF(
+                        w.rect.left - padX,
+                        w.rect.top - padY,
+                        w.rect.right + padX,
+                        w.rect.bottom + padY
+                    )
+                } else {
+                    existing.union(
+                        w.rect.left - padX,
+                        w.rect.top - padY,
+                        w.rect.right + padX,
+                        w.rect.bottom + padY
+                    )
+                }
+            }
+
+            val corner = 8f * density
+            for (rowRect in rowRects.values) {
+                canvas.drawRoundRect(rowRect, corner, corner, boxPaint)
+                canvas.drawRoundRect(rowRect, corner, corner, boxStrokePaint)
             }
 
             val startBox = allWords[first].rect
@@ -348,7 +471,7 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
             cursorLinePaint.strokeWidth = 2.5f * density
             val cursorExt = 2f * density
 
-            // 1. Draw vertical selection edge cursor lines at start & end boundaries
+            // 1. Vertical selection edge cursor lines at start & end boundaries
             canvas.drawLine(
                 startBox.left,
                 startBox.top - cursorExt,
@@ -364,14 +487,21 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
                 cursorLinePaint
             )
 
-            // 2. Draw native teardrop cursor pin pointers pointing directly up to the cursor lines
+            // 2. Native teardrop cursor pin pointers pointing directly up to the cursor lines
             drawLeftPin(canvas, startBox.left, startBox.bottom + cursorExt)
             drawRightPin(canvas, endBox.right, endBox.bottom + cursorExt)
 
         } else if (allWords.isNotEmpty()) {
-            // Idle State: Subtle pulsating detected-word pills
-            val fillAlpha = (22 * (idlePulseProgress / 0.7f)).toInt().coerceIn(10, 42)
-            val strokeAlpha = (70 * (idlePulseProgress / 0.7f)).toInt().coerceIn(25, 90)
+            // Idle State: Soft paragraph framing + subtle pulsating detected-word pills
+            val fillAlpha = (20 * (idlePulseProgress / 0.7f)).toInt().coerceIn(8, 36)
+            val strokeAlpha = (65 * (idlePulseProgress / 0.7f)).toInt().coerceIn(22, 85)
+
+            paragraphFrameFillPaint.color = Color.argb((fillAlpha * 0.7f).toInt(), 99, 102, 241)
+            paragraphFrameStrokePaint.color = Color.argb((strokeAlpha * 1.15f).toInt().coerceAtMost(120), 165, 180, 252)
+            for (pRect in paragraphScreenRects) {
+                canvas.drawRoundRect(pRect, 12f * density, 12f * density, paragraphFrameFillPaint)
+                canvas.drawRoundRect(pRect, 12f * density, 12f * density, paragraphFrameStrokePaint)
+            }
 
             idleBoxPaint.color = Color.argb(fillAlpha, 129, 140, 248)
             idleStrokePaint.color = Color.argb(strokeAlpha, 165, 180, 252)
@@ -414,16 +544,13 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
         if (allWords.isEmpty()) return -1
 
         // 1. Direct bounding box hit test.
-        // If the tap lands inside any word box, that word wins immediately.
-        // This completely prevents adjacent words from stealing hits when words are close together.
         for (i in allWords.indices) {
             if (allWords[i].rect.contains(x, y)) {
                 return i
             }
         }
 
-        // 2. Nearest word projection if tapping in margin or inter-word gap.
-        // Weighted Euclidean distance prioritizing words on the same horizontal line.
+        // 2. Nearest word projection prioritizing words on the same horizontal line.
         var bestIndex = -1
         var minScore = Float.MAX_VALUE
 
@@ -442,7 +569,6 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
                 else -> 0f
             }
 
-            // Heavy penalty for vertical deviation so dragging stays locked to the line
             val score = kotlin.math.sqrt((dx * dx) + (dy * dy * 3.5f))
             if (score < minScore) {
                 minScore = score
@@ -451,18 +577,5 @@ class TextOverlayView(context: Context, attrs: AttributeSet?) : View(context, at
         }
 
         return if (minScore <= maxDistance) bestIndex else -1
-    }
-
-    // Helper: Combine all selected words into one string
-    private fun buildSelectedString(): String {
-        val sb = StringBuilder()
-        val first = min(startIndex, endIndex)
-        val last = max(startIndex, endIndex)
-
-        for (i in first..last) {
-            sb.append(allWords[i].text)
-            if (i < last) sb.append(" ")
-        }
-        return sb.toString()
     }
 }

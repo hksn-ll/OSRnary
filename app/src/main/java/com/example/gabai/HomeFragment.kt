@@ -884,11 +884,16 @@ class HomeFragment : Fragment() {
                                 val className = doc.getString("className") ?: ""
                                 val count = doc.getLong("questionCount")?.toInt() ?: 10
                                 val dueMillis = doc.getLong("dueDate") ?: 0L
+                                val timerMins = (doc.getLong("timerMinutes") ?: doc.getLong("durationMinutes") ?: 0L).toInt()
 
                                 val card = layoutInflater.inflate(R.layout.item_weekly_assessment_card, binding.containerAssessmentCards, false)
 
                                 card.findViewById<TextView>(R.id.tv_assessment_subject_badge).text = subject
-                                card.findViewById<TextView>(R.id.tv_assessment_item_count).text = "$count Items"
+                                card.findViewById<TextView>(R.id.tv_assessment_item_count).text = if (timerMins > 0) {
+                                    "$count Items • ⏱️ ${timerMins}m"
+                                } else {
+                                    "$count Items"
+                                }
                                 card.findViewById<TextView>(R.id.tv_assessment_title).text = title
                                 card.findViewById<TextView>(R.id.tv_assessment_meta).text = "Assigned by $teacher • $className"
 

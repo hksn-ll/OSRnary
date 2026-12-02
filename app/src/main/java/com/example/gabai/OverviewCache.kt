@@ -8,13 +8,22 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object OverviewCache {
 
+    data class ParagraphVocabItem(
+        val word: String,
+        val phonetics: String = "",
+        val partOfSpeech: String = "",
+        val meaning: String = "",
+        val roleInParagraph: String = ""
+    )
+
     data class CachedOverview(
         val targetWord: String,
         val phonetics: String,
         val partOfSpeech: String,
         val definition: String,
         val inSentenceRole: String,
-        val relatedQuestions: List<String>
+        val relatedQuestions: List<String>,
+        val keyVocabulary: List<ParagraphVocabItem> = emptyList()
     )
 
     private val cache = ConcurrentHashMap<String, CachedOverview>()
@@ -32,9 +41,12 @@ object OverviewCache {
         val exact = cache[exactKey]
         if (exact != null) return exact
 
-        // 2. Fallback match on target word/phrase to protect against slight context deviations
+        // 2. Fallback match on target word/phrase (avoid loose matching on long paragraphs)
         for ((k, v) in cache) {
-            if (k.startsWith("$cleanText||") || v.targetWord.trim().equals(cleanText, ignoreCase = true)) {
+            if (v.targetWord.trim().equals(cleanText, ignoreCase = true)) {
+                return v
+            }
+            if (cleanText.length <= 40 && k.startsWith("$cleanText||")) {
                 return v
             }
         }
@@ -45,7 +57,6 @@ object OverviewCache {
         val cleanText = text.trim().lowercase()
         if (cleanText.isEmpty()) return
         cache[makeKey(text, context)] = overview
-        // Also index under standalone text for quick fallback lookup
         if (context.isNotBlank()) {
             cache[makeKey(text, "")] = overview
         }

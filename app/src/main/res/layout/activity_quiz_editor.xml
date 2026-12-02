@@ -170,6 +170,40 @@
                                 android:padding="8dp" />
                         </LinearLayout>
 
+                        <!-- Assessment Timer Control (Anti-Cheating Integrity Guardrail) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginBottom="4dp"
+                                android:letterSpacing="0.06"
+                                android:text="⏱️ TIME LIMIT (ANTI-CHEATING)"
+                                android:textColor="#5341CD"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+
+                            <Spinner
+                                android:id="@+id/spinner_assessment_timer"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:background="@drawable/bg_modern_input"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:text="Timed assessments run a real-time countdown (keeps ticking if minimized), auto-submit at 00:00, and log app switches."
+                                android:textColor="#64748B"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
                         <!-- Reading Comprehension Passage Section -->
                         <View
                             android:layout_width="match_parent"
@@ -240,6 +274,84 @@
                             android:textColorHint="#94A3B8"
                             android:textSize="13.5sp" />
 
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Library Material Quiz Settings Card (Visible in Material Quiz mode) -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_material_quiz_settings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="#FFFFFF"
+                    app:cardCornerRadius="20dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="#E2E8F0"
+                    app:strokeWidth="1.2dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:letterSpacing="0.06"
+                            android:text="⏱️ READING QUIZ SETTINGS &amp; TIMER"
+                            android:textColor="#5341CD"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:layout_marginBottom="10dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Questions shown per attempt:"
+                                android:textColor="#64748B"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <EditText
+                                android:id="@+id/et_material_target_items"
+                                android:layout_width="60dp"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_modern_input"
+                                android:gravity="center"
+                                android:inputType="number"
+                                android:padding="8dp"
+                                android:text="5"
+                                android:textColor="#0F172A"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
+                            android:letterSpacing="0.06"
+                            android:text="TIME LIMIT"
+                            android:textColor="#64748B"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Spinner
+                            android:id="@+id/spinner_material_timer"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_modern_input"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 

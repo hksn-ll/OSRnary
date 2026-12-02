@@ -48,7 +48,7 @@
             android:focusable="false" />
     </FrameLayout>
 
-    <!-- 5. Top Header with Close Button -->
+    <!-- 5. Top Header with Close Button & 1-Tap Full Paragraph Button -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -67,6 +67,29 @@
             android:padding="12dp"
             android:src="@drawable/ic_close_bold"
             app:tint="#FFFFFF" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btn_scan_full_paragraph"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_instruction_hud"
+            android:clickable="true"
+            android:elevation="6dp"
+            android:focusable="true"
+            android:fontFamily="@font/font_plus_jakarta_sans"
+            android:gravity="center"
+            android:paddingHorizontal="14dp"
+            android:text="📄 Scan Paragraph"
+            android:textColor="#FFFFFF"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:visibility="visible" />
     </LinearLayout>
 
     <!-- 5. Floating Interactive HUD / Instruction Card -->
@@ -115,7 +138,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/font_plus_jakarta_sans"
-                    android:text="Tap any word to analyze"
+                    android:text="Tap a word or Scan Paragraph"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -125,7 +148,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
                     android:fontFamily="@font/font_plus_jakarta_sans"
-                    android:text="Or drag across to select a phrase"
+                    android:text="Drag across text or tap 📄 above for clean full paragraph"
                     android:textColor="#94A3B8"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -203,12 +226,22 @@
                     android:layout_weight="1" />
 
                 <TextView
+                    android:id="@+id/btn_expand_paragraph"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_translucent"
+                    android:backgroundTint="#EEF2FF"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:fontFamily="@font/font_plus_jakarta_sans"
-                    android:text="Swipe up to reposition"
-                    android:textColor="#94A3B8"
-                    android:textSize="11sp" />
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="📄 Full Paragraph"
+                    android:textColor="#5341CD"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
 
             <!-- Target Word / Phrase Title -->
@@ -225,13 +258,13 @@
                 android:textStyle="bold"
                 tools:text="photosynthesis" />
 
-            <!-- Surrounding Sentence Preview Box -->
+            <!-- Clean Non-Scattered Context / Paragraph Preview Box -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/bg_role_tab_container"
-                android:orientation="horizontal"
+                android:orientation="vertical"
                 android:padding="10dp">
 
                 <TextView
@@ -240,7 +273,8 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:fontFamily="@font/font_nunito_sans"
-                    android:maxLines="3"
+                    android:lineSpacingMultiplier="1.28"
+                    android:maxLines="6"
                     android:textColor="#475569"
                     android:textSize="13sp"
                     tools:text="Plants convert light energy through photosynthesis into chemical energy." />

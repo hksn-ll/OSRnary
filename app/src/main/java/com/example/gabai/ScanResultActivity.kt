@@ -20,8 +20,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 class ScanResultActivity : AppCompatActivity() {
 
-    private var currentSelectedText: String = "" // Add this line
+    private var currentSelectedText: String = ""
     private var currentSurroundingSentence: String = ""
+    private var currentSurroundingParagraph: String = ""
+    private var currentIsWholeParagraph: Boolean = false
 
     private fun hideSystemBars() {
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -37,7 +39,7 @@ class ScanResultActivity : AppCompatActivity() {
         if (btnAnalyze is android.widget.Button) {
             btnAnalyze.isEnabled = true
             if (currentSelectedText.isNotBlank()) {
-                val classification = GabAIUtils.classifyTextSpan(currentSelectedText)
+                val classification = GabAIUtils.classifyTextSpan(currentSelectedText, forceParagraph = currentIsWholeParagraph)
                 btnAnalyze.text = classification.actionButtonLabel
             }
         }
@@ -217,6 +219,18 @@ class ScanResultActivity : AppCompatActivity() {
 
                 imageView.post {
                     overlay.setTextResult(visionText, bitmap.width, bitmap.height, imageView.width, imageView.height)
+                    val btnFullPara = findViewById<android.widget.TextView>(R.id.btn_scan_full_paragraph)
+                    if (overlay.hasMultiWordParagraph()) {
+                        val wCount = overlay.getMainParagraphWordCount()
+                        btnFullPara?.text = if (wCount > 0) "📄 Scan Paragraph ($wCount w)" else "📄 Scan Paragraph"
+                        btnFullPara?.visibility = android.view.View.VISIBLE
+                        btnFullPara?.setOnClickListener {
+                            GabAIUtils.performHaptic(it)
+                            overlay.selectMainParagraph()
+                        }
+                    } else {
+                        btnFullPara?.visibility = android.view.View.GONE
+                    }
                 }
 
                 // Hide instruction HUD and stop laser sweep as soon as user touches the screen
@@ -225,10 +239,10 @@ class ScanResultActivity : AppCompatActivity() {
                     stopOrFadeLaserSweep()
                 }
 
-                // Handle word/phrase selection
-                overlay.setOnSelectionListener { selectedText, surroundingSentence ->
+                // Handle word/phrase/sentence/whole-paragraph selection cleanly
+                overlay.setOnSelectionListener { payload ->
                     stopOrFadeLaserSweep()
-                    updateBottomCard(selectedText, surroundingSentence)
+                    updateBottomCard(payload, overlay)
                 }
             }
             .addOnFailureListener { e ->
@@ -247,29 +261,54 @@ class ScanResultActivity : AppCompatActivity() {
         makeDraggable(card)
     }
 
-    private fun updateBottomCard(text: String, sentence: String) {
+    private fun updateBottomCard(payload: TextOverlayView.SelectionPayload, overlay: TextOverlayView) {
         hideInstructionHud()
         stopOrFadeLaserSweep()
 
+        val text = payload.selectedText
+        val sentence = payload.surroundingSentence
+        val paragraph = payload.surroundingParagraph
+
         currentSelectedText = text
         currentSurroundingSentence = sentence
+        currentSurroundingParagraph = paragraph
+        currentIsWholeParagraph = payload.isWholeParagraph
+
         val card = findViewById<androidx.cardview.widget.CardView>(R.id.result_card)
         val title = findViewById<android.widget.TextView>(R.id.card_title)
         val body = findViewById<android.widget.TextView>(R.id.card_body)
         val badge = findViewById<android.widget.TextView>(R.id.tv_selection_badge)
         val btnAnalyze = findViewById<android.view.View>(R.id.btn_analyze_action)
+        val btnExpandParagraph = findViewById<android.widget.TextView>(R.id.btn_expand_paragraph)
 
-        // Classify selection mode (Word vs Phrase vs Sentence aware)
-        val classification = GabAIUtils.classifyTextSpan(text)
+        // Classify selection mode (Word vs Phrase vs Sentence vs Paragraph aware)
+        val classification = GabAIUtils.classifyTextSpan(text, forceParagraph = payload.isWholeParagraph)
         badge?.text = classification.badgeLabel
         (btnAnalyze as? android.widget.Button)?.text = classification.actionButtonLabel
+
+        // Offer 1-tap "Full Paragraph" snap whenever the user tapped a word/phrase inside a larger paragraph
+        val canExpandToParagraph = !payload.isWholeParagraph &&
+            payload.paragraphWordCount >= 6 &&
+            payload.paragraphWordCount > payload.selectedWordCount + 2
+        if (canExpandToParagraph) {
+            btnExpandParagraph?.visibility = android.view.View.VISIBLE
+            btnExpandParagraph?.text = "📄 Full Paragraph (${payload.paragraphWordCount}w)"
+            btnExpandParagraph?.setOnClickListener {
+                GabAIUtils.performHaptic(it)
+                overlay.selectCurrentParagraph()
+            }
+        } else {
+            btnExpandParagraph?.visibility = android.view.View.GONE
+        }
 
         when (classification.type) {
             GabAIUtils.TextSpanType.WORD -> {
                 title.text = classification.cleanText
                 title.textSize = 20f
-                body.text = if (sentence.isNotBlank() && sentence.trim() != text.trim()) {
-                    "\"$sentence\""
+                body.maxLines = 4
+                val previewContext = if (paragraph.isNotBlank() && !paragraph.equals(text, ignoreCase = true)) paragraph else sentence
+                body.text = if (previewContext.isNotBlank() && previewContext.trim() != text.trim()) {
+                    "\"$previewContext\""
                 } else {
                     "Tap below for AI definition & pronunciation..."
                 }
@@ -277,16 +316,25 @@ class ScanResultActivity : AppCompatActivity() {
             GabAIUtils.TextSpanType.PHRASE -> {
                 title.text = classification.cleanText
                 title.textSize = 18f
-                body.text = if (sentence.isNotBlank() && sentence.trim() != text.trim()) {
-                    "\"$sentence\""
+                body.maxLines = 4
+                val previewContext = if (paragraph.isNotBlank() && !paragraph.equals(text, ignoreCase = true)) paragraph else sentence
+                body.text = if (previewContext.isNotBlank() && previewContext.trim() != text.trim()) {
+                    "\"$previewContext\""
                 } else {
                     "Tap below for meaning, context & role..."
                 }
             }
             GabAIUtils.TextSpanType.SENTENCE -> {
-                title.text = classification.cleanText
+                title.text = "Selected Sentence"
                 title.textSize = 16f
+                body.maxLines = 5
                 body.text = "\"$text\""
+            }
+            GabAIUtils.TextSpanType.PARAGRAPH -> {
+                title.text = "Clean Paragraph Ready (${classification.wordCount} words)"
+                title.textSize = 16f
+                body.maxLines = 6
+                body.text = text
             }
         }
 
@@ -368,6 +416,8 @@ class ScanResultActivity : AppCompatActivity() {
             val intent = android.content.Intent(this, OverviewActivity::class.java)
             intent.putExtra("SELECTED_TEXT", currentSelectedText)
             intent.putExtra("SURROUNDING_SENTENCE", currentSurroundingSentence)
+            intent.putExtra("SURROUNDING_PARAGRAPH", currentSurroundingParagraph)
+            intent.putExtra("IS_WHOLE_PARAGRAPH", currentIsWholeParagraph)
             intent.putExtra("SCAN_SOURCE", scanSource)
             startActivity(intent)
         }

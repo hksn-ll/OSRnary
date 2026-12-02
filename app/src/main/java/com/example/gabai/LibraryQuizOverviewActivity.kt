@@ -95,7 +95,11 @@ class LibraryQuizOverviewActivity : AppCompatActivity() {
         val xpEarned: Int = 0,
         val items: List<Map<String, Any>> = emptyList(),
         val submissionDocId: String = "",
-        val teacherRemark: String = ""
+        val teacherRemark: String = "",
+        val elapsedTimeMs: Long = 0L,
+        val readingSpeedWpm: Int = 0,
+        val timedOut: Boolean = false,
+        val focusLossCount: Int = 0
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -667,6 +671,10 @@ class LibraryQuizOverviewActivity : AppCompatActivity() {
                                     val time = directSubDoc.getLong("submittedAt") ?: 0L
                                     val xp = if (isPassed) 50 else 0
                                     val remark = directSubDoc.getString("teacherRemark") ?: ""
+                                    val elapsedMs = directSubDoc.getLong("elapsedTimeMillis") ?: 0L
+                                    val wpm = directSubDoc.getLong("readingSpeedWpm")?.toInt() ?: 0
+                                    val wasTimedOut = directSubDoc.getBoolean("timedOut") ?: false
+                                    val switches = directSubDoc.getLong("focusLossCount")?.toInt() ?: 0
                                     @Suppress("UNCHECKED_CAST")
                                     val items = directSubDoc.get("answers") as? List<Map<String, Any>> ?: emptyList()
 
@@ -685,7 +693,11 @@ class LibraryQuizOverviewActivity : AppCompatActivity() {
                                         xpEarned = xp,
                                         items = items,
                                         submissionDocId = directSubDoc.id,
-                                        teacherRemark = remark
+                                        teacherRemark = remark,
+                                        elapsedTimeMs = elapsedMs,
+                                        readingSpeedWpm = wpm,
+                                        timedOut = wasTimedOut,
+                                        focusLossCount = switches
                                     )
                                 } else {
                                     StudentSubmissionState(
@@ -714,6 +726,9 @@ class LibraryQuizOverviewActivity : AppCompatActivity() {
                                     val attempts = passedDoc.getLong("totalAttempts")?.toInt() ?: 1
                                     val time = passedDoc.getLong("timestamp") ?: 0L
                                     val xp = passedDoc.getLong("xpEarned")?.toInt() ?: 0
+                                    val elapsedMs = passedDoc.getLong("elapsedTimeMillis") ?: 0L
+                                    val wasTimedOut = passedDoc.getBoolean("timedOut") ?: false
+                                    val switches = passedDoc.getLong("focusLossCount")?.toInt() ?: 0
                                     @Suppress("UNCHECKED_CAST")
                                     val items = passedDoc.get("items") as? List<Map<String, Any>> ?: emptyList()
 
@@ -730,7 +745,10 @@ class LibraryQuizOverviewActivity : AppCompatActivity() {
                                         attempts = attempts,
                                         timestamp = time,
                                         xpEarned = xp,
-                                        items = items
+                                        items = items,
+                                        elapsedTimeMs = elapsedMs,
+                                        timedOut = wasTimedOut,
+                                        focusLossCount = switches
                                     )
                                 } else {
                                     StudentSubmissionState(
@@ -900,6 +918,26 @@ class LibraryQuizOverviewActivity : AppCompatActivity() {
 
             textCol.addView(tvName)
             textCol.addView(tvSub)
+
+            if (sub.hasSubmitted && (sub.elapsedTimeMs > 0L || sub.readingSpeedWpm > 0 || sub.timedOut || sub.focusLossCount > 0)) {
+                val metaParts = mutableListOf<String>()
+                if (sub.elapsedTimeMs > 0L) metaParts.add("⏱️ ${AssessmentTimerHelper.formatElapsedDuration(sub.elapsedTimeMs)}")
+                if (sub.readingSpeedWpm > 0) metaParts.add("📖 ${sub.readingSpeedWpm} WPM")
+                if (sub.timedOut) metaParts.add("Timed Out")
+                if (sub.focusLossCount > 0) metaParts.add("⚠️ ${sub.focusLossCount} app switch${if (sub.focusLossCount == 1) "" else "es"}")
+                val tvTiming = TextView(this).apply {
+                    text = metaParts.joinToString(" • ")
+                    textSize = 11f
+                    setTypeface(fontJakarta ?: typeface, Typeface.BOLD)
+                    setTextColor(
+                        Color.parseColor(
+                            if (sub.focusLossCount > 0 || sub.timedOut) "#B45309" else "#475569"
+                        )
+                    )
+                    setPadding(0, (3 * density).toInt(), 0, 0)
+                }
+                textCol.addView(tvTiming)
+            }
 
             if (sub.teacherRemark.isNotBlank()) {
                 val tvRemark = TextView(this).apply {
@@ -1289,12 +1327,16 @@ class LibraryQuizOverviewActivity : AppCompatActivity() {
             val fos = FileOutputStream(file)
 
             val csvContent = buildString {
-                appendLine("Student Name,Section,Quiz Status,Score,Total Questions,Percentage,Attempts,Submitted Date")
+                appendLine("Student Name,Section,Quiz Status,Score,Total Questions,Percentage,Attempts,Elapsed Time,Reading WPM,Timed Out,App Switches,Submitted Date")
                 val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
                 for (s in allStudentSubmissions) {
                     val statusStr = if (s.hasSubmitted) (if (s.isPassed) "PASSED" else "RETAKE") else "NOT SUBMITTED"
                     val dateStr = if (s.timestamp > 0) sdf.format(Date(s.timestamp)) else "N/A"
-                    appendLine("\"${s.studentName}\",\"${s.section}\",\"$statusStr\",${s.score},${s.totalQuestions},${s.percentage}%,${s.attempts},\"$dateStr\"")
+                    val elapsedStr = if (s.elapsedTimeMs > 0L) AssessmentTimerHelper.formatElapsedDuration(s.elapsedTimeMs) else "N/A"
+                    val wpmStr = if (s.readingSpeedWpm > 0) "${s.readingSpeedWpm}" else "N/A"
+                    val timedOutStr = if (s.hasSubmitted) (if (s.timedOut) "Yes" else "No") else "N/A"
+                    val switchesStr = if (s.hasSubmitted) "${s.focusLossCount}" else "N/A"
+                    appendLine("\"${s.studentName}\",\"${s.section}\",\"$statusStr\",${s.score},${s.totalQuestions},${s.percentage}%,${s.attempts},\"$elapsedStr\",$wpmStr,$timedOutStr,$switchesStr,\"$dateStr\"")
                 }
             }
 

@@ -1,11 +1,11 @@
 {
-  "versionCode": 59,
-  "versionName": "0.4.45",
-  "minRequiredVersionCode": 59,
+  "versionCode": 60,
+  "versionName": "0.4.46",
+  "minRequiredVersionCode": 60,
   "forceUpdate": true,
-  "title": "SuperMemo SM-2 Spaced Repetition & Full-Stack SRS Visibility (v0.4.45)",
-  "message": "Upgraded GabAI's Spaced Repetition engine to latency-calibrated SuperMemo SM-2 and added transparent SRS analytics across Student, Teacher, and Admin views.",
+  "title": "Whole-Paragraph Non-Scattered OCR & Teacher Assessment Timers (v0.4.46)",
+  "message": "Scan entire paragraphs cleanly in reading order with AI comprehension + 1-tap SM-2 vocabulary extraction, and enforce wall-clock timers with integrity tracking on Teacher Weekly Assessments and Reading Quizzes.",
   "downloadUrl": "https://github.com/hksn-ll/OSRnary/releases/latest",
-  "apkUrl": "https://github.com/hksn-ll/OSRnary/releases/download/0.4.45/GabAI-v0.4.45.apk",
-  "changelog": "🧠 SUPERMEMO SM-2 & FULL-STACK SRS VISIBILITY v0.4.45:\n• Authentic SuperMemo SM-2 Engine: Upgraded Recall Quizzes to the published SM-2 recurrence (1d → 6d → ⌈Interval × EF⌉, EF floor 1.30, 30s short-lag lapse recovery) with objective response-time quality grading (≤4s q=5, 4–10s q=4, >10s q=3, missed q=1).\n• Student SRS Transparency: Added live SM-2 Due badges on Home, instant post-answer SM-2 feedback pills & end-of-session memory schedules in Recall Quizzes, SM-2 stage filters/countdowns in Vocabulary History, Memory Retention Pipeline in Progress Dashboard, and interactive How SM-2 Works guides.\n• Teacher SM-2 Analytics: Added Class Spaced Repetition analytics cards (Mastered ≥6d, Avg EF, Recall Speed, Top 5 Challenging/Lapsed Words), per-student SM-2 roster stats + CSV columns, and word-level drilldowns in Student Profiles.\n• School & SDO Admin Portal SRS Intelligence: Fixed Firestore history read rules and user-level SRS telemetry sync; added SM-2 Vocabulary Retention Intelligence cards, How SM-2 Works methodology modal, and word-by-word learner SM-2 schedules in the 360° Learner Profile."
+  "apkUrl": "https://github.com/hksn-ll/OSRnary/releases/download/0.4.46/GabAI-v0.4.46.apk",
+  "changelog": "📄 WHOLE-PARAGRAPH OCR & TEACHER ASSESSMENT TIMERS v0.4.46:\n• Non-Scattered Whole-Paragraph Scanner: Replaced flat word sorting with a deterministic, column-aware Paragraph OCR Reconstructor that preserves ML Kit line order, repairs end-of-line hyphenation, normalizes punctuation, and renders smooth row-merged highlight bands.\n• 1-Tap Full-Paragraph Scan -> Explain Screen: Tap 'Scan Paragraph' (or expand from any word) to analyze an entire paragraph with Main Idea, Context Clues, Phil-IRI comprehension questions, and 3-5 AI-extracted unfamiliar words with 1-tap '+ SM-2' / 'Save All to SM-2' buttons. Single-word lookups now also pass full-paragraph context.\n• Teacher Assessment Timers & Wall-Clock Integrity: Teachers can now set time limits (Untimed or 5-60 min, 15 min recommended default) on Weekly Assessments and Library Material Quizzes. Student timers run against real wall-clock deadlines (cannot be paused by minimizing), track passage reading WPM, log app switches, and auto-submit at 00:00.\n• Teacher & Admin Visibility: Timer badges now show on Home, Class Detail, and Admin Portal assessment tables, while Teacher Submission Review & CSV exports surface completion duration, WPM, timeout status, and app-switch counts."
 }

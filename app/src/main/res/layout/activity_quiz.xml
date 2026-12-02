@@ -103,6 +103,38 @@
                     android:text="⚡ 1x Combo"
                     android:visibility="gone"
                     tools:visibility="visible" />
+
+                <!-- Sticky Countdown Timer Chip (MaterialQuizActivity timed mode only) -->
+                <LinearLayout
+                    android:id="@+id/chip_material_timer_container"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_translucent"
+                    android:backgroundTint="#F4F0FF"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="5dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="⏱️"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tv_material_timer_countdown"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:fontFamily="@font/font_plus_jakarta_sans"
+                        android:text="10:00"
+                        android:textColor="#5341CD"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- ========================================================= -->

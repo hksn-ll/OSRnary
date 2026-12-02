@@ -42,6 +42,9 @@ class OverviewActivity : AppCompatActivity() {
     private var lastPhonetics: String = ""
     private var lastInSentenceRole: String = ""
     private var selectionTypeLabel: String = "Word"
+    private var activeSpokenContext: String = ""
+    private var showingFullParagraphInHero: Boolean = true
+    private val savedParagraphVocabKeys = mutableSetOf<String>()
     private lateinit var tts: TextToSpeech
     private var isTtsReady = false
     private var isTtsInitializing = false
@@ -89,20 +92,39 @@ class OverviewActivity : AppCompatActivity() {
 
         val scannedText = intent.getStringExtra("SELECTED_TEXT")?.trim() ?: ""
         val surroundingSentenceRaw = intent.getStringExtra("SURROUNDING_SENTENCE")?.trim() ?: ""
-        val surroundingSentence = if (surroundingSentenceRaw.isNotBlank()) surroundingSentenceRaw else scannedText
+        val surroundingParagraphRaw = intent.getStringExtra("SURROUNDING_PARAGRAPH")?.trim() ?: ""
+        val isWholeParagraphExtra = intent.getBooleanExtra("IS_WHOLE_PARAGRAPH", false)
 
-        // Classify selection mode (Word vs Phrase vs Sentence aware)
-        val textClassification = GabAIUtils.classifyTextSpan(scannedText)
+        val surroundingSentence = if (surroundingSentenceRaw.isNotBlank()) surroundingSentenceRaw else scannedText
+        val surroundingParagraph = when {
+            surroundingParagraphRaw.isNotBlank() -> surroundingParagraphRaw
+            else -> surroundingSentence
+        }
+
+        // Classify selection mode (Word vs Phrase vs Sentence vs Whole Paragraph aware)
+        val textClassification = GabAIUtils.classifyTextSpan(scannedText, forceParagraph = isWholeParagraphExtra)
         val isSingleWord = textClassification.type == GabAIUtils.TextSpanType.WORD
         val isPhrase = textClassification.type == GabAIUtils.TextSpanType.PHRASE
         val isSentence = textClassification.type == GabAIUtils.TextSpanType.SENTENCE
-        val hasEnclosingContext = surroundingSentenceRaw.isNotBlank() &&
-                !surroundingSentence.trim().equals(scannedText.trim(), ignoreCase = true)
+        val isParagraph = textClassification.type == GabAIUtils.TextSpanType.PARAGRAPH
+        val hasEnclosingContext = !isParagraph && surroundingParagraph.isNotBlank() &&
+                !surroundingParagraph.trim().equals(scannedText.trim(), ignoreCase = true)
 
         selectionTypeLabel = textClassification.targetSpeakLabel
+        activeSpokenContext = surroundingParagraph
 
-        // Configure Hero Context Card
-        configureHeroContextCard(scannedText, surroundingSentence, isSingleWord, isPhrase, isSentence, hasEnclosingContext)
+        // Configure Hero Context Card (shows clean Full Paragraph by default, with Sentence toggle)
+        configureHeroContextCard(
+            targetText = scannedText,
+            surroundingSentence = surroundingSentence,
+            surroundingParagraph = surroundingParagraph,
+            isSingleWord = isSingleWord,
+            isPhrase = isPhrase,
+            isSentence = isSentence,
+            isParagraph = isParagraph,
+            hasEnclosingContext = hasEnclosingContext,
+            wordCount = textClassification.wordCount
+        )
 
         // Setup audio buttons (immediate visual loading feedback on click + eager pre-warming)
         findViewById<View>(R.id.btn_speak_word)?.setOnClickListener {
@@ -114,7 +136,7 @@ class OverviewActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_speak_sentence)?.setOnClickListener {
             stopExplanationAudioIfPlaying()
             findViewById<View>(R.id.progress_tts_selected)?.visibility = View.VISIBLE
-            ensureTts { speakWithDetection(surroundingSentence, "SENTENCE_UTTERANCE") }
+            ensureTts { speakWithDetection(activeSpokenContext.ifBlank { surroundingParagraph }, "SENTENCE_UTTERANCE") }
         }
 
         findViewById<ImageButton>(R.id.btn_speak_explanation)?.setOnClickListener {
@@ -133,15 +155,16 @@ class OverviewActivity : AppCompatActivity() {
 
         // Favorite button
         val favoriteBtn = findViewById<ImageButton>(R.id.btn_favorite)
+        val favoriteDocId = safeFirestoreDocId(scannedText)
         val isFavoriteInit = intent.getBooleanExtra("IS_FAVORITE", false)
         var isCurrentlyFavorite = isFavoriteInit
         if (isCurrentlyFavorite) {
             favoriteBtn?.setImageResource(R.drawable.ic_star_filled)
         } else {
             val uid = FirebaseAuth.getInstance().currentUser?.uid
-            if (uid != null && scannedText.isNotEmpty()) {
+            if (uid != null && favoriteDocId.isNotEmpty()) {
                 FirebaseFirestore.getInstance().collection("users").document(uid)
-                    .collection("favorites").document(scannedText).get()
+                    .collection("favorites").document(favoriteDocId).get()
                     .addOnSuccessListener { doc ->
                         if (doc.exists()) {
                             isCurrentlyFavorite = true
@@ -156,7 +179,7 @@ class OverviewActivity : AppCompatActivity() {
             val db = FirebaseFirestore.getInstance()
             if (isCurrentlyFavorite) {
                 // Remove from favorites
-                db.collection("users").document(uid).collection("favorites").document(scannedText)
+                db.collection("users").document(uid).collection("favorites").document(favoriteDocId)
                     .delete()
                     .addOnSuccessListener {
                         isCurrentlyFavorite = false
@@ -169,7 +192,7 @@ class OverviewActivity : AppCompatActivity() {
                     saveToFavorites(
                         word = scannedText,
                         definition = lastAiResult,
-                        originalContext = surroundingSentence,
+                        originalContext = surroundingParagraph,
                         partOfSpeech = lastPartOfSpeech,
                         phonetics = lastPhonetics,
                         inSentenceRole = lastInSentenceRole
@@ -208,7 +231,12 @@ class OverviewActivity : AppCompatActivity() {
             val inSentenceLabel = findViewById<TextView>(R.id.tv_in_sentence_label)
             val isAllSelected = isSentence || scannedText.trim().equals(surroundingSentence.trim(), ignoreCase = true)
 
-            if (isSentence) {
+            if (isParagraph) {
+                targetWordView?.text = "Paragraph Comprehension"
+                targetWordView?.textSize = 17f
+                phoneticsView?.visibility = View.GONE
+                posView?.text = if (preloadedPos.isNotEmpty()) preloadedPos else "PARAGRAPH"
+            } else if (isSentence) {
                 targetWordView?.text = "Sentence Breakdown"
                 targetWordView?.textSize = 16f
                 phoneticsView?.visibility = View.GONE
@@ -235,8 +263,13 @@ class OverviewActivity : AppCompatActivity() {
                 posView?.text = if (preloadedPos.isNotEmpty()) preloadedPos else "WORD"
             }
 
-            if (!isAllSelected && preloadedInSentenceRole.isNotEmpty()) {
-                inSentenceLabel?.text = if (isSentence) "SENTENCE ROLE IN CONTEXT" else if (isPhrase) "PHRASE ROLE IN THIS SENTENCE" else "WORD ROLE IN THIS SENTENCE"
+            if ((isParagraph || !isAllSelected) && preloadedInSentenceRole.isNotEmpty()) {
+                inSentenceLabel?.text = when {
+                    isParagraph -> "CONTEXT CLUES & KEY TAKEAWAY"
+                    isSentence -> "SENTENCE ROLE IN CONTEXT"
+                    isPhrase -> "PHRASE ROLE IN THIS PARAGRAPH"
+                    else -> "WORD ROLE IN THIS PARAGRAPH"
+                }
                 inSentenceTextView?.text = preloadedInSentenceRole
                 inSentenceContainer?.visibility = View.VISIBLE
             } else {
@@ -252,12 +285,12 @@ class OverviewActivity : AppCompatActivity() {
                 "Can you give common synonyms and examples?",
                 "What is an easy memory trick or mnemonic for this?"
             )
-            populateRelatedQuestions(preloadedQuestions, scannedText, surroundingSentence)
+            populateRelatedQuestions(preloadedQuestions, scannedText, surroundingParagraph)
 
             // Cache preloaded explanation to avoid re-querying Gemini
             OverviewCache.put(
                 scannedText,
-                surroundingSentence,
+                surroundingParagraph,
                 OverviewCache.CachedOverview(
                     targetWord = scannedText,
                     phonetics = lastPhonetics,
@@ -271,8 +304,8 @@ class OverviewActivity : AppCompatActivity() {
             // Trigger Detail Quest progress
             ApprenticeQuestHelper.completeQuest(this, ApprenticeQuestHelper.QUEST_DETAIL)
         } else if (scannedText.isNotEmpty()) {
-            // Generate AI Overview and Question Prompts
-            generateAIOverview(scannedText, surroundingSentence, isSingleWord, isPhrase, isSentence)
+            // Generate AI Overview and Question Prompts using full paragraph context
+            generateAIOverview(scannedText, surroundingSentence, surroundingParagraph, isSingleWord, isPhrase, isSentence, isParagraph)
         } else {
             GabAIUtils.showSnackbar(this, "No text provided")
         }
@@ -305,15 +338,18 @@ class OverviewActivity : AppCompatActivity() {
     }
 
     // =========================================================================
-    // 1. HERO CONTEXT CARD CONFIGURATION & SPANNABLE PILL HIGHLIGHT
+    // 1. HERO CONTEXT CARD CONFIGURATION & FULL-PARAGRAPH / SENTENCE HIGHLIGHT
     // =========================================================================
     private fun configureHeroContextCard(
         targetText: String,
         surroundingSentence: String,
+        surroundingParagraph: String,
         isSingleWord: Boolean,
         isPhrase: Boolean,
         isSentence: Boolean,
-        hasEnclosingContext: Boolean = false
+        isParagraph: Boolean,
+        hasEnclosingContext: Boolean = false,
+        wordCount: Int = 1
     ) {
         val contextBadge = findViewById<TextView>(R.id.tv_context_badge)
         val selectedTextView = findViewById<TextView>(R.id.selected_text_view)
@@ -321,47 +357,104 @@ class OverviewActivity : AppCompatActivity() {
         val sentenceSpeakBtn = findViewById<View>(R.id.btn_speak_sentence)
         val wordSpeakLabel = findViewById<TextView>(R.id.tv_btn_speak_word)
         val sentenceSpeakLabel = findViewById<TextView>(R.id.tv_btn_speak_sentence)
+        val toggleScopeBtn = findViewById<TextView>(R.id.btn_toggle_context_scope)
 
-        val contextType = GabAIUtils.classifyContextLabel(surroundingSentence)
+        val hasDistinctParagraph = !isParagraph &&
+            surroundingParagraph.isNotBlank() &&
+            surroundingSentence.isNotBlank() &&
+            !surroundingParagraph.trim().equals(surroundingSentence.trim(), ignoreCase = true) &&
+            surroundingParagraph.length > surroundingSentence.length + 12
+
+        showingFullParagraphInHero = hasDistinctParagraph
+
+        fun renderHighlightedContext(contextToDisplay: String) {
+            activeSpokenContext = contextToDisplay
+            val contextType = GabAIUtils.classifyContextLabel(contextToDisplay)
+            if (hasEnclosingContext) {
+                sentenceSpeakLabel?.text = contextType
+                sentenceSpeakBtn?.contentDescription = "Speak full $contextType"
+            }
+
+            if (hasEnclosingContext && !isParagraph) {
+                val startIndex = contextToDisplay.indexOf(targetText, ignoreCase = true)
+                if (startIndex >= 0) {
+                    val endIndex = startIndex + targetText.length
+                    val spannable = SpannableStringBuilder(contextToDisplay)
+                    spannable.setSpan(
+                        BackgroundColorSpan(Color.parseColor("#40FFFFFF")),
+                        startIndex,
+                        endIndex,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    spannable.setSpan(
+                        ForegroundColorSpan(Color.parseColor("#FFE600")),
+                        startIndex,
+                        endIndex,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    spannable.setSpan(
+                        StyleSpan(Typeface.BOLD),
+                        startIndex,
+                        endIndex,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    selectedTextView?.text = spannable
+                } else {
+                    selectedTextView?.text = contextToDisplay
+                }
+            } else {
+                selectedTextView?.text = targetText
+            }
+        }
+
+        val initialContext = if (showingFullParagraphInHero) surroundingParagraph else surroundingSentence
+        val initialContextType = GabAIUtils.classifyContextLabel(initialContext)
 
         when {
+            isParagraph -> {
+                contextBadge?.text = "WHOLE PARAGRAPH ($wordCount WORDS)"
+                wordSpeakLabel?.text = "Paragraph"
+                wordSpeakBtn?.contentDescription = "Listen to full paragraph"
+                wordSpeakBtn?.visibility = View.VISIBLE
+                sentenceSpeakBtn?.visibility = View.GONE
+            }
             isSingleWord -> {
-                contextBadge?.text = if (hasEnclosingContext) "WORD IN CONTEXT" else "WORD CONTEXT"
+                contextBadge?.text = if (hasDistinctParagraph) "WORD IN PARAGRAPH" else if (hasEnclosingContext) "WORD IN CONTEXT" else "WORD CONTEXT"
                 wordSpeakLabel?.text = "Word"
                 wordSpeakBtn?.contentDescription = "Speak word"
                 wordSpeakBtn?.visibility = View.VISIBLE
 
                 if (hasEnclosingContext) {
-                    sentenceSpeakLabel?.text = contextType
-                    sentenceSpeakBtn?.contentDescription = "Speak full $contextType"
+                    sentenceSpeakLabel?.text = initialContextType
+                    sentenceSpeakBtn?.contentDescription = "Speak full $initialContextType"
                     sentenceSpeakBtn?.visibility = View.VISIBLE
                 } else {
                     sentenceSpeakBtn?.visibility = View.GONE
                 }
             }
             isPhrase -> {
-                contextBadge?.text = if (hasEnclosingContext) "PHRASE IN CONTEXT" else "KEY PHRASE"
+                contextBadge?.text = if (hasDistinctParagraph) "PHRASE IN PARAGRAPH" else if (hasEnclosingContext) "PHRASE IN CONTEXT" else "KEY PHRASE"
                 wordSpeakLabel?.text = "Phrase"
                 wordSpeakBtn?.contentDescription = "Speak phrase"
                 wordSpeakBtn?.visibility = View.VISIBLE
 
                 if (hasEnclosingContext) {
-                    sentenceSpeakLabel?.text = contextType
-                    sentenceSpeakBtn?.contentDescription = "Speak full $contextType"
+                    sentenceSpeakLabel?.text = initialContextType
+                    sentenceSpeakBtn?.contentDescription = "Speak full $initialContextType"
                     sentenceSpeakBtn?.visibility = View.VISIBLE
                 } else {
                     sentenceSpeakBtn?.visibility = View.GONE
                 }
             }
             else -> {
-                contextBadge?.text = "FULL SENTENCE"
+                contextBadge?.text = if (hasDistinctParagraph) "SENTENCE IN PARAGRAPH" else "FULL SENTENCE"
                 wordSpeakLabel?.text = "Sentence"
                 wordSpeakBtn?.contentDescription = "Speak full sentence"
                 wordSpeakBtn?.visibility = View.VISIBLE
 
                 if (hasEnclosingContext) {
-                    sentenceSpeakLabel?.text = "Passage"
-                    sentenceSpeakBtn?.contentDescription = "Speak full passage"
+                    sentenceSpeakLabel?.text = "Paragraph"
+                    sentenceSpeakBtn?.contentDescription = "Speak full paragraph"
                     sentenceSpeakBtn?.visibility = View.VISIBLE
                 } else {
                     sentenceSpeakBtn?.visibility = View.GONE
@@ -369,45 +462,29 @@ class OverviewActivity : AppCompatActivity() {
             }
         }
 
-        if (isSentence) {
+        if (isParagraph || isSentence || hasDistinctParagraph) {
             val padH = (14 * resources.displayMetrics.density).toInt()
             val padV = (12 * resources.displayMetrics.density).toInt()
             val heroLayout = findViewById<com.google.android.material.card.MaterialCardView>(R.id.card_sentence_context)?.getChildAt(0) as? LinearLayout
             heroLayout?.setPadding(padH, padV, padH, padV)
-            selectedTextView?.textSize = 14f
+            selectedTextView?.textSize = if (isParagraph) 14.5f else 14f
         }
 
-        // Render highlighted text/passage
-        if (hasEnclosingContext) {
-            val startIndex = surroundingSentence.indexOf(targetText, ignoreCase = true)
-            if (startIndex >= 0) {
-                val endIndex = startIndex + targetText.length
-                val spannable = SpannableStringBuilder(surroundingSentence)
-                spannable.setSpan(
-                    BackgroundColorSpan(Color.parseColor("#40FFFFFF")),
-                    startIndex,
-                    endIndex,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                spannable.setSpan(
-                    ForegroundColorSpan(Color.parseColor("#FFE600")),
-                    startIndex,
-                    endIndex,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                spannable.setSpan(
-                    StyleSpan(Typeface.BOLD),
-                    startIndex,
-                    endIndex,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                selectedTextView?.text = spannable
-            } else {
-                selectedTextView?.text = surroundingSentence
+        if (hasDistinctParagraph) {
+            toggleScopeBtn?.visibility = View.VISIBLE
+            toggleScopeBtn?.text = "📄 Paragraph ⇄"
+            toggleScopeBtn?.setOnClickListener {
+                GabAIUtils.performHaptic(it)
+                showingFullParagraphInHero = !showingFullParagraphInHero
+                toggleScopeBtn.text = if (showingFullParagraphInHero) "📄 Paragraph ⇄" else "📝 Sentence ⇄"
+                val nextContext = if (showingFullParagraphInHero) surroundingParagraph else surroundingSentence
+                renderHighlightedContext(nextContext)
             }
         } else {
-            selectedTextView?.text = targetText
+            toggleScopeBtn?.visibility = View.GONE
         }
+
+        renderHighlightedContext(initialContext)
     }
 
     // =========================================================================
@@ -416,9 +493,11 @@ class OverviewActivity : AppCompatActivity() {
     private fun generateAIOverview(
         inputText: String,
         surroundingSentence: String,
+        surroundingParagraph: String,
         isSingleWord: Boolean,
         isPhrase: Boolean,
-        isSentence: Boolean
+        isSentence: Boolean,
+        isParagraph: Boolean
     ) {
         val loadingContainer = findViewById<View>(R.id.loading_container)
         val resultContainer = findViewById<View>(R.id.result_container)
@@ -433,9 +512,10 @@ class OverviewActivity : AppCompatActivity() {
         val inSentenceTextView = findViewById<TextView>(R.id.tv_in_sentence)
         val inSentenceContainer = findViewById<View>(R.id.ll_in_sentence_container)
         val markwon = Markwon.create(this)
+        val effectiveContext = surroundingParagraph.ifBlank { surroundingSentence }
 
-        // 0. Check in-memory OverviewCache immediately to avoid duplicate Gemini token consumption and zero-latency display
-        val cached = OverviewCache.get(inputText, surroundingSentence)
+        // 0. Check in-memory OverviewCache immediately to avoid duplicate Gemini token consumption
+        val cached = OverviewCache.get(inputText, effectiveContext)
         if (cached != null) {
             loadingContainer?.visibility = View.GONE
             errorContainer?.visibility = View.GONE
@@ -447,7 +527,12 @@ class OverviewActivity : AppCompatActivity() {
             lastInSentenceRole = cached.inSentenceRole
             lastExplanationAudioText = if (lastInSentenceRole.isNotEmpty()) "${cached.definition}. $lastInSentenceRole" else cached.definition
 
-            if (isSentence) {
+            if (isParagraph) {
+                targetWordView?.text = "Paragraph Comprehension"
+                targetWordView?.textSize = 17f
+                phoneticsView?.visibility = View.GONE
+                posView?.text = if (cached.partOfSpeech.isNotEmpty()) cached.partOfSpeech else "PARAGRAPH"
+            } else if (isSentence) {
                 targetWordView?.text = "Sentence Breakdown"
                 targetWordView?.textSize = 16f
                 phoneticsView?.visibility = View.GONE
@@ -476,16 +561,27 @@ class OverviewActivity : AppCompatActivity() {
 
             markwon.setMarkdown(definitionTextView, cached.definition)
 
-            val isAllSelected = isSentence || inputText.trim().equals(surroundingSentence.trim(), ignoreCase = true)
-            if (!isAllSelected && cached.inSentenceRole.isNotEmpty()) {
-                inSentenceLabel?.text = if (isSentence) "SENTENCE ROLE IN CONTEXT" else if (isPhrase) "PHRASE ROLE IN THIS SENTENCE" else "WORD ROLE IN THIS SENTENCE"
+            val isAllSelected = isSentence || inputText.trim().equals(effectiveContext.trim(), ignoreCase = true)
+            if ((isParagraph || !isAllSelected) && cached.inSentenceRole.isNotEmpty()) {
+                inSentenceLabel?.text = when {
+                    isParagraph -> "CONTEXT CLUES & KEY TAKEAWAY"
+                    isSentence -> "SENTENCE ROLE IN PARAGRAPH"
+                    isPhrase -> "PHRASE ROLE IN THIS PARAGRAPH"
+                    else -> "WORD ROLE IN THIS PARAGRAPH"
+                }
                 inSentenceTextView?.text = cached.inSentenceRole
                 inSentenceContainer?.visibility = View.VISIBLE
             } else {
                 inSentenceContainer?.visibility = View.GONE
             }
 
-            populateRelatedQuestions(cached.relatedQuestions, inputText, surroundingSentence)
+            if (isParagraph && cached.keyVocabulary.isNotEmpty()) {
+                populateParagraphVocabulary(cached.keyVocabulary, effectiveContext)
+            } else {
+                findViewById<View>(R.id.card_paragraph_vocab)?.visibility = View.GONE
+            }
+
+            populateRelatedQuestions(cached.relatedQuestions, inputText, effectiveContext)
             completeScanQuestIfApplicable()
             return
         }
@@ -498,6 +594,7 @@ class OverviewActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val selectionType = when {
+                    isParagraph -> "whole paragraph"
                     isSingleWord -> "single word"
                     isPhrase -> "multi-word phrase"
                     else -> "full sentence"
@@ -506,7 +603,7 @@ class OverviewActivity : AppCompatActivity() {
                 val prefs = getSharedPreferences("GabAI_Prefs", MODE_PRIVATE)
                 val aiLanguage = prefs.getString("ai_language_pref", "English") ?: "English"
 
-                val isAllSelected = isSentence || inputText.trim().equals(surroundingSentence.trim(), ignoreCase = true)
+                val isAllSelected = isSentence || isParagraph || inputText.trim().equals(effectiveContext.trim(), ignoreCase = true)
 
                 data class LangConfig(
                     val directive: String,
@@ -521,90 +618,155 @@ class OverviewActivity : AppCompatActivity() {
                             CRITICAL LANGUAGE DIRECTIVE (MANDATORY TARGET LANGUAGE: AUTHENTIC STUDENT TAGLISH):
                             You MUST explain in authentic, casual, and relatable Taglish (conversational Filipino code-switched with English), exactly how modern Filipino high school and college students talk and study together.
                             - Student Code-Switching: Seamlessly attach Filipino affixes to English technical terms (e.g., "nagfa-function ito", "ma-alter ang process", "ina-absorb", "nako-convert into chemical energy", "nag-e-explain", "na-a-analyze").
-                            - Natural Openers: Use friendly student openers (e.g., "Ito yung process kung saan...", "Sa sentence na 'to, nagfa-function siya as...", "Kaya importante 'to kasi...").
-                            - STRICT PROHIBITION: Do NOT output English for 'definition', 'inSentenceRole', or 'relatedQuestions'. Everything except the IPA phonetics and partOfSpeech must be in natural student Taglish. Do NOT use stiff textbook Tagalog.
+                            - Natural Openers: Use friendly student openers (e.g., "Ito yung main idea ng paragraph...", "Sa paragraph na 'to, nagfa-function siya as...", "Kaya importante 'to kasi...").
+                            - STRICT PROHIBITION: Do NOT output English for 'definition', 'inSentenceRole', 'meaning', 'roleInParagraph', or 'relatedQuestions'. Everything except the IPA phonetics, partOfSpeech, and target English words must be in natural student Taglish. Do NOT use stiff textbook Tagalog.
                         """.trimIndent(),
-                        definitionDesc = "1-2 sentences in conversational student Taglish explaining the core meaning clearly.",
-                        roleDesc = if (isAllSelected) {
+                        definitionDesc = if (isParagraph) {
+                            "2-3 sentences in conversational student Taglish explaining the main idea and overall meaning of the entire paragraph clearly."
+                        } else {
+                            "1-2 sentences in conversational student Taglish explaining the core meaning clearly based on full-paragraph context clues."
+                        },
+                        roleDesc = if (isParagraph) {
+                            "1-2 sentences in conversational student Taglish summarizing the context clues, cause-and-effect, or key takeaway connecting the sentences in this paragraph."
+                        } else if (isAllSelected) {
                             "Entire sentence was selected. Return empty string \"\"."
                         } else if (isPhrase) {
-                            "1-2 sentences in conversational student Taglish explaining kung paano nagfa-function itong multi-word phrase sa loob ng enclosing sentence."
+                            "1-2 sentences in conversational student Taglish explaining kung paano nagfa-function itong multi-word phrase sa loob ng buong paragraph."
                         } else {
-                            "1-2 sentences in conversational student Taglish explaining kung paano nagfa-function itong salita sa loob ng enclosing sentence."
+                            "1-2 sentences in conversational student Taglish explaining kung paano nagfa-function itong salita at ano ang context clues sa buong paragraph."
                         },
-                        questionDescs = listOf(
-                            "Direct cause, effect, or function question in student Taglish",
-                            "Direct comparative or mechanism question in student Taglish",
-                            "Direct real-world or critical thinking question in student Taglish"
-                        )
+                        questionDescs = if (isParagraph) {
+                            listOf(
+                                "Literal comprehension question about an explicit detail in the paragraph (in student Taglish)",
+                                "Inferential comprehension question requiring reading between the lines (in student Taglish)",
+                                "Critical thinking or real-world application question about the paragraph (in student Taglish)"
+                            )
+                        } else {
+                            listOf(
+                                "Direct cause, effect, or function question in student Taglish",
+                                "Direct comparative or mechanism question in student Taglish",
+                                "Direct real-world or critical thinking question in student Taglish"
+                            )
+                        }
                     )
                     "Tagalog" -> LangConfig(
                         directive = """
                             CRITICAL LANGUAGE DIRECTIVE (MANDATORY TARGET LANGUAGE: MODERN NATURAL FILIPINO):
                             You MUST explain in clear, natural, contemporary Filipino suitable for students.
                             - Tone & Style: Natural, conversational Filipino. Avoid archaic words (no "salumpuwit", "sipnayan", "talatinigan"). Common modern loan terms (like oxygen, gravity, DNA) are completely fine to retain.
-                            - Sentence Openers: Natural student-friendly Filipino (e.g., "Ito ang proseso kung saan...", "Sa pangungusap na ito, nagsisilbi itong...").
-                            - STRICT PROHIBITION: Do NOT output English for 'definition', 'inSentenceRole', or 'relatedQuestions'. Everything except the IPA phonetics and partOfSpeech must be in natural modern Filipino.
+                            - Sentence Openers: Natural student-friendly Filipino (e.g., "Ito ang pangunahing ideya ng talata...", "Sa talatang ito, nagsisilbi itong...").
+                            - STRICT PROHIBITION: Do NOT output English for 'definition', 'inSentenceRole', 'meaning', 'roleInParagraph', or 'relatedQuestions'. Everything except IPA phonetics, partOfSpeech, and exact English source words must be in natural modern Filipino.
                         """.trimIndent(),
-                        definitionDesc = "1-2 pangungusap sa natural at modernong Filipino na nagpapaliwanag ng kahulugan.",
-                        roleDesc = if (isAllSelected) {
+                        definitionDesc = if (isParagraph) {
+                            "2-3 pangungusap sa natural at modernong Filipino na nagpapaliwanag ng pangunahing ideya at kabuuang kahulugan ng buong talata."
+                        } else {
+                            "1-2 pangungusap sa natural at modernong Filipino na nagpapaliwanag ng kahulugan batay sa konteksto ng buong talata."
+                        },
+                        roleDesc = if (isParagraph) {
+                            "1-2 pangungusap sa natural at modernong Filipino tungkol sa mga context clues at pangunahing aral o ugnayan ng mga pangungusap sa talata."
+                        } else if (isAllSelected) {
                             "Buong pangungusap ang napili. Ibalik ang walang laman na string \"\"."
                         } else if (isPhrase) {
-                            "1-2 pangungusap sa natural at modernong Filipino na nagpapaliwanag sa papel ng pariralang ito (phrase) sa loob ng pangungusap."
+                            "1-2 pangungusap sa natural at modernong Filipino na nagpapaliwanag sa papel ng pariralang ito sa loob ng buong talata."
                         } else {
-                            "1-2 pangungusap sa natural at modernong Filipino na nagpapaliwanag sa papel ng salita sa loob ng pangungusap."
+                            "1-2 pangungusap sa natural at modernong Filipino na nagpapaliwanag sa papel ng salita at mga context clues sa buong talata."
                         },
-                        questionDescs = listOf(
-                            "Tanong tungkol sa sanhi o gamit sa natural na Filipino",
-                            "Tanong na naghahambing o tungkol sa proseso sa natural na Filipino",
-                            "Pang-araw-araw o kritikal na tanong sa natural na Filipino"
-                        )
+                        questionDescs = if (isParagraph) {
+                            listOf(
+                                "Literal na tanong tungkol sa detalyeng binanggit sa talata (sa natural na Filipino)",
+                                "Tanong na nangangailangan ng paghinuha (inferential) mula sa talata (sa natural na Filipino)",
+                                "Kritikal o pang-araw-araw na tanong batay sa talata (sa natural na Filipino)"
+                            )
+                        } else {
+                            listOf(
+                                "Tanong tungkol sa sanhi o gamit sa natural na Filipino",
+                                "Tanong na naghahambing o tungkol sa proseso sa natural na Filipino",
+                                "Pang-araw-araw o kritikal na tanong sa natural na Filipino"
+                            )
+                        }
                     )
                     else -> LangConfig(
-                        directive = "CRITICAL LANGUAGE DIRECTIVE: Write the 'definition', 'inSentenceRole', and all 'relatedQuestions' in clear, concise educational English suitable for high school students.",
-                        definitionDesc = "Clear, concise definition or core meaning in 1-2 sentences. Avoid storytelling framing, avoid filler.",
-                        roleDesc = if (isAllSelected) {
+                        directive = "CRITICAL LANGUAGE DIRECTIVE: Write 'definition', 'inSentenceRole', any vocabulary meanings, and all 'relatedQuestions' in clear, concise educational English suitable for high school students.",
+                        definitionDesc = if (isParagraph) {
+                            "Clear, plain-language explanation of the entire paragraph's main idea and overall meaning in 2-3 sentences."
+                        } else {
+                            "Clear, concise definition or core meaning in 1-2 sentences informed by the full paragraph context. Avoid filler."
+                        },
+                        roleDesc = if (isParagraph) {
+                            "1-2 sentences explaining how the sentences connect (context clues, cause/effect, or key comprehension takeaway)."
+                        } else if (isAllSelected) {
                             "Entire sentence was selected. Return empty string \"\"."
                         } else if (isPhrase) {
-                            "1-2 sentences explaining specifically how this entire multi-word phrase functions within the enclosing sentence."
+                            "1-2 sentences explaining how this multi-word phrase functions within the full paragraph and which surrounding clues reveal its meaning."
                         } else {
-                            "1-2 sentences explaining specifically how this word operates within the enclosing sentence."
+                            "1-2 sentences explaining how this word operates within the full paragraph and which surrounding context clues clarify its meaning."
                         },
-                        questionDescs = listOf(
-                            "Direct cause, effect, or function question about this concept",
-                            "Direct comparative or mechanism question",
-                            "Direct real-world or critical thinking question"
-                        )
+                        questionDescs = if (isParagraph) {
+                            listOf(
+                                "Literal comprehension question checking an explicit fact from the paragraph",
+                                "Inferential comprehension question requiring reasoning from context clues",
+                                "Critical thinking or real-world application question extending the paragraph"
+                            )
+                        } else {
+                            listOf(
+                                "Direct cause, effect, or function question about this concept",
+                                "Direct comparative or mechanism question",
+                                "Direct real-world or critical thinking question"
+                            )
+                        }
                     )
                 }
 
+                val keyVocabSchemaSnippet = if (isParagraph) {
+                    """,
+                      "keyVocabulary": [
+                        {
+                          "word": "exact challenging or academic word found verbatim in the paragraph (1-2 words max)",
+                          "phonetics": "/.../",
+                          "partOfSpeech": "NOUN / VERB / ADJECTIVE",
+                          "meaning": "concise 1-sentence contextual definition",
+                          "roleInParagraph": "short 1-sentence note on how it is used in this paragraph"
+                        }
+                      ]"""
+                } else {
+                    ""
+                }
+
+                val paragraphGuidance = if (isParagraph) {
+                    "For 'keyVocabulary', extract 3 to 5 genuinely challenging, unfamiliar, or academic words that appear verbatim in the Target Selection (skip basic stop words like 'the', 'and', 'very')."
+                } else {
+                    "Use context clues from the ENTIRE Full Paragraph Context — not just the immediately adjacent sentence — to determine the most accurate meaning and role."
+                }
+
                 val prompt = """
-                    You are GabAI, an educational tutor helping a high school student understand this reading material.
+                    You are GabAI, an educational reading comprehension tutor helping a high school student understand this reading material.
                     Context Note: If the text refers to "GabAI" or "gabai", it refers to this application — an intelligent AI reading assistant and tutor designed for Filipino students (derived from the Filipino/Tagalog word "gabay", meaning guide or mentor). Do not confuse it with GABA neurochemistry, Gabapentin, or other medications unless the surrounding text explicitly discusses medicine.
                     Target Selection: "$inputText"
                     Enclosing Sentence: "$surroundingSentence"
+                    Full Paragraph Context: "$effectiveContext"
                     Selection Type: $selectionType
+                    $paragraphGuidance
                     ${langConfig.directive}
 
                     CRITICAL SAFETY & TRUTHFULNESS DIRECTIVES:
                     1. STUDENT SAFETY & SENSITIVE TOPICS: Provide safe, age-appropriate educational explanations. Never generate, encourage, or detail dangerous, violent, illegal, self-harm, or harmful actions. Maintain neutral, objective educational language free from political propaganda or claims of official government authority.
                     2. FACTUAL ACCURACY (NO HALLUCINATIONS):
                        State what the entity actually is with 100% truth. DO NOT hallucinate, assume, or invent that an unknown brand, commercial app, game, company, or website is an "educational platform" or "study hub" just because you are an educational tutor.
-                    2. GAMBLING, CASINO, & ADULT PLATFORM SAFEGUARD:
+                    3. GAMBLING, CASINO, & ADULT PLATFORM SAFEGUARD:
                        If the target refers to an online casino, slot machine, betting app, or gambling service (such as ArionPlay, OKBet, e-bingo, slots, etc.), identify it truthfully as an online gambling/casino platform. Explicitly state that it is NOT an educational tool, and warn that gambling is strictly age-restricted (21+) and involves financial risk. NEVER describe gambling platforms as learning materials, modules, or study apps.
-                    3. UNKNOWN ENTITIES: If a term is unknown or ambiguous, explain only what can be factually deduced from context. Do NOT invent fake educational features or study activities.
+                    4. UNKNOWN ENTITIES: If a term is unknown or ambiguous, explain only what can be factually deduced from context. Do NOT invent fake educational features or study activities.
 
-                    Analyze the selection in context and return ONLY a valid JSON object matching this schema without markdown fences:
+                    Analyze the selection in full paragraph context and return ONLY a valid JSON object matching this schema without markdown fences:
                     {
-                      "phonetics": "/.../ (IPA pronunciation, or empty string if phrase/sentence)",
-                      "partOfSpeech": "noun / verb / adjective / phrase / clause / statement",
+                      "phonetics": "/.../ (IPA pronunciation, or empty string if phrase/sentence/paragraph)",
+                      "partOfSpeech": "${if (isParagraph) "COMPREHENSION" else "noun / verb / adjective / phrase / clause / statement"}",
                       "definition": "${langConfig.definitionDesc}",
                       "inSentenceRole": "${langConfig.roleDesc}",
                       "relatedQuestions": [
                         "${langConfig.questionDescs[0]}",
                         "${langConfig.questionDescs[1]}",
                         "${langConfig.questionDescs[2]}"
-                      ]
+                      ]$keyVocabSchemaSnippet
                     }
                 """.trimIndent()
 
@@ -624,10 +786,16 @@ class OverviewActivity : AppCompatActivity() {
                     .trim()
 
                 var phonetics = ""
-                var partOfSpeech = if (isSingleWord) "WORD" else if (isPhrase) "PHRASE" else "SENTENCE"
+                var partOfSpeech = when {
+                    isParagraph -> "COMPREHENSION"
+                    isSingleWord -> "WORD"
+                    isPhrase -> "PHRASE"
+                    else -> "SENTENCE"
+                }
                 var definition = ""
                 var inSentenceRole = ""
                 val relatedQuestions = mutableListOf<String>()
+                val keyVocabItems = mutableListOf<OverviewCache.ParagraphVocabItem>()
 
                 try {
                     val json = JSONObject(cleanJson)
@@ -642,8 +810,27 @@ class OverviewActivity : AppCompatActivity() {
                             if (q.isNotEmpty()) relatedQuestions.add(q)
                         }
                     }
+                    val vocabArray = json.optJSONArray("keyVocabulary")
+                    if (vocabArray != null) {
+                        for (i in 0 until vocabArray.length()) {
+                            val vObj = vocabArray.optJSONObject(i) ?: continue
+                            val w = GabAIUtils.sanitizeVocabularyWord(vObj.optString("word", "").trim())
+                            val meaning = vObj.optString("meaning", "").trim()
+                            val wCount = w.split(Regex("\\s+")).count { it.isNotBlank() }
+                            if (w.isNotBlank() && wCount in 1..3 && meaning.isNotBlank()) {
+                                keyVocabItems.add(
+                                    OverviewCache.ParagraphVocabItem(
+                                        word = w,
+                                        phonetics = vObj.optString("phonetics", "").trim(),
+                                        partOfSpeech = vObj.optString("partOfSpeech", "WORD").trim().uppercase(),
+                                        meaning = meaning,
+                                        roleInParagraph = vObj.optString("roleInParagraph", "").trim()
+                                    )
+                                )
+                            }
+                        }
+                    }
                 } catch (_: Exception) {
-                    // Fallback in case raw text wasn't strict JSON
                     definition = rawText
                     val fallbackQuestions = when (aiLanguage) {
                         "Tagalog" -> listOf(
@@ -668,11 +855,16 @@ class OverviewActivity : AppCompatActivity() {
                 lastAiResult = definition
                 lastPartOfSpeech = partOfSpeech
                 lastPhonetics = phonetics
-                lastInSentenceRole = if (isAllSelected) "" else inSentenceRole
+                lastInSentenceRole = if (!isParagraph && isAllSelected) "" else inSentenceRole
                 lastExplanationAudioText = if (lastInSentenceRole.isNotEmpty()) "$definition. $lastInSentenceRole" else definition
 
                 // Populate UI
-                if (isSentence) {
+                if (isParagraph) {
+                    targetWordView?.text = "Paragraph Comprehension"
+                    targetWordView?.textSize = 17f
+                    phoneticsView?.visibility = View.GONE
+                    posView?.text = if (partOfSpeech.isNotEmpty()) partOfSpeech else "COMPREHENSION"
+                } else if (isSentence) {
                     targetWordView?.text = "Sentence Breakdown"
                     targetWordView?.textSize = 16f
                     phoneticsView?.visibility = View.GONE
@@ -701,38 +893,63 @@ class OverviewActivity : AppCompatActivity() {
 
                 markwon.setMarkdown(definitionTextView, definition)
 
-                if (!isAllSelected && inSentenceRole.isNotEmpty()) {
-                    inSentenceLabel?.text = if (isSentence) "SENTENCE ROLE IN CONTEXT" else if (isPhrase) "PHRASE ROLE IN THIS SENTENCE" else "WORD ROLE IN THIS SENTENCE"
+                if ((isParagraph || !isAllSelected) && inSentenceRole.isNotEmpty()) {
+                    inSentenceLabel?.text = when {
+                        isParagraph -> "CONTEXT CLUES & KEY TAKEAWAY"
+                        isSentence -> "SENTENCE ROLE IN PARAGRAPH"
+                        isPhrase -> "PHRASE ROLE IN THIS PARAGRAPH"
+                        else -> "WORD ROLE IN THIS PARAGRAPH"
+                    }
                     inSentenceTextView?.text = inSentenceRole
                     inSentenceContainer?.visibility = View.VISIBLE
                 } else {
                     inSentenceContainer?.visibility = View.GONE
                 }
 
-                // Populate Related Questions Vertically
-                populateRelatedQuestions(relatedQuestions, inputText, surroundingSentence)
+                // Populate Paragraph Key Vocabulary Bridge Card (if Whole-Paragraph mode)
+                if (isParagraph && keyVocabItems.isNotEmpty()) {
+                    populateParagraphVocabulary(keyVocabItems, effectiveContext)
+                    val srsPill = findViewById<TextView>(R.id.tv_srs_deck_pill)
+                    srsPill?.let { pill ->
+                        pill.text = "🧠 ${keyVocabItems.size} key words extracted • Tap + SM-2 below to schedule recall ⓘ"
+                        pill.visibility = View.VISIBLE
+                        pill.setOnClickListener {
+                            GabAIDialogs.showSrsExplainerDialog(this@OverviewActivity, "student")
+                        }
+                    }
+                } else {
+                    findViewById<View>(R.id.card_paragraph_vocab)?.visibility = View.GONE
+                }
 
-                // Save to History with actual enclosing sentence as originalContext and grammatical metadata
-                saveToHistory(
-                    text = GabAIUtils.sanitizeVocabularyWord(inputText).ifBlank { inputText },
-                    aiResult = definition,
-                    originalContext = surroundingSentence,
-                    partOfSpeech = partOfSpeech,
-                    phonetics = phonetics,
-                    inSentenceRole = if (isAllSelected) "" else inSentenceRole
-                )
+                // Populate Related Questions Vertically
+                populateRelatedQuestions(relatedQuestions, inputText, effectiveContext)
+
+                // Save vocabulary words/phrases to SM-2 History (never dump whole paragraphs as fake flashcards)
+                val cleanVocabCandidate = GabAIUtils.sanitizeVocabularyWord(inputText).ifBlank { inputText }
+                val candidateWordCount = cleanVocabCandidate.split(Regex("\\s+")).count { it.isNotBlank() }
+                if (!isParagraph && candidateWordCount in 1..4) {
+                    saveToHistory(
+                        text = cleanVocabCandidate,
+                        aiResult = definition,
+                        originalContext = effectiveContext.take(650),
+                        partOfSpeech = partOfSpeech,
+                        phonetics = phonetics,
+                        inSentenceRole = if (isAllSelected) "" else inSentenceRole
+                    )
+                }
 
                 // Cache response in memory to eliminate duplicate Gemini token calls
                 OverviewCache.put(
                     inputText,
-                    surroundingSentence,
+                    effectiveContext,
                     OverviewCache.CachedOverview(
                         targetWord = inputText,
                         phonetics = phonetics,
                         partOfSpeech = partOfSpeech,
                         definition = definition,
-                        inSentenceRole = if (isAllSelected) "" else inSentenceRole,
-                        relatedQuestions = relatedQuestions
+                        inSentenceRole = if (!isParagraph && isAllSelected) "" else inSentenceRole,
+                        relatedQuestions = relatedQuestions,
+                        keyVocabulary = keyVocabItems
                     )
                 )
                 completeScanQuestIfApplicable()
@@ -748,10 +965,191 @@ class OverviewActivity : AppCompatActivity() {
                 }
                 errorMessageView?.text = friendlyMessage
                 retryButton?.setOnClickListener {
-                    generateAIOverview(inputText, surroundingSentence, isSingleWord, isPhrase, isSentence)
+                    generateAIOverview(inputText, surroundingSentence, surroundingParagraph, isSingleWord, isPhrase, isSentence, isParagraph)
                 }
                 errorContainer?.visibility = View.VISIBLE
             }
+        }
+    }
+
+    // =========================================================================
+    // 3. PARAGRAPH KEY VOCABULARY -> SM-2 DECK BRIDGE
+    // =========================================================================
+    private fun populateParagraphVocabulary(
+        vocabItems: List<OverviewCache.ParagraphVocabItem>,
+        fullParagraph: String
+    ) {
+        val card = findViewById<View>(R.id.card_paragraph_vocab) ?: return
+        val listContainer = findViewById<LinearLayout>(R.id.ll_paragraph_vocab_list) ?: return
+        val btnSaveAll = findViewById<TextView>(R.id.btn_save_all_paragraph_vocab)
+
+        listContainer.removeAllViews()
+        if (vocabItems.isEmpty()) {
+            card.visibility = View.GONE
+            return
+        }
+
+        card.visibility = View.VISIBLE
+        val density = resources.displayMetrics.density
+        val itemAddButtons = mutableListOf<Pair<OverviewCache.ParagraphVocabItem, TextView>>()
+
+        fun styleAddedChip(btn: TextView) {
+            btn.text = "✓ In SM-2"
+            btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#D1FAE5"))
+            btn.setTextColor(Color.parseColor("#065F46"))
+            btn.isEnabled = false
+        }
+
+        for (item in vocabItems) {
+            val rowCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_input_field)
+                setPadding((12 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (8 * density).toInt()
+                }
+            }
+
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (10 * density).toInt()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    GabAIUtils.performHaptic(it)
+                    val enclosingSentence = ParagraphOcrReconstructor.extractEnclosingSentence(fullParagraph, item.word)
+                    val inspectIntent = android.content.Intent(this@OverviewActivity, OverviewActivity::class.java).apply {
+                        putExtra("SELECTED_TEXT", item.word)
+                        putExtra("SURROUNDING_SENTENCE", enclosingSentence)
+                        putExtra("SURROUNDING_PARAGRAPH", fullParagraph)
+                        putExtra("IS_WHOLE_PARAGRAPH", false)
+                        putExtra("SCAN_SOURCE", intent.getStringExtra("SCAN_SOURCE") ?: "camera")
+                    }
+                    startActivity(inspectIntent)
+                }
+            }
+
+            val titleRow = TextView(this).apply {
+                val posTag = if (item.partOfSpeech.isNotBlank()) "  •  ${item.partOfSpeech}" else ""
+                text = "${item.word}$posTag"
+                setTextColor(Color.parseColor("#0F172A"))
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+            }
+
+            val meaningView = TextView(this).apply {
+                text = item.meaning
+                setTextColor(Color.parseColor("#475569"))
+                textSize = 12.5f
+                setPadding(0, (2 * density).toInt(), 0, 0)
+            }
+
+            textCol.addView(titleRow)
+            textCol.addView(meaningView)
+
+            val btnAdd = TextView(this).apply {
+                setBackgroundResource(R.drawable.bg_pill_translucent)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#EEF2FF"))
+                setTextColor(Color.parseColor("#5341CD"))
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                isClickable = true
+                isFocusable = true
+                text = "+ SM-2"
+            }
+
+            val key = item.word.lowercase()
+            if (savedParagraphVocabKeys.contains(key)) {
+                styleAddedChip(btnAdd)
+            } else {
+                btnAdd.setOnClickListener {
+                    GabAIUtils.performHaptic(it, android.view.HapticFeedbackConstants.CONFIRM)
+                    savedParagraphVocabKeys.add(key)
+                    styleAddedChip(btnAdd)
+                    saveParagraphVocabWordToSrs(item, fullParagraph)
+                }
+            }
+
+            itemAddButtons.add(item to btnAdd)
+            rowCard.addView(textCol)
+            rowCard.addView(btnAdd)
+            listContainer.addView(rowCard)
+        }
+
+        btnSaveAll?.setOnClickListener {
+            GabAIUtils.performHaptic(it, android.view.HapticFeedbackConstants.CONFIRM)
+            var newlyAdded = 0
+            for ((item, btn) in itemAddButtons) {
+                val key = item.word.lowercase()
+                if (!savedParagraphVocabKeys.contains(key)) {
+                    savedParagraphVocabKeys.add(key)
+                    styleAddedChip(btn)
+                    saveParagraphVocabWordToSrs(item, fullParagraph, showToast = false)
+                    newlyAdded++
+                }
+            }
+            if (newlyAdded > 0) {
+                btnSaveAll.text = "✓ All Added"
+                btnSaveAll.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#D1FAE5"))
+                btnSaveAll.setTextColor(Color.parseColor("#065F46"))
+                GabAIUtils.showSnackbar(this, "Added $newlyAdded word${if (newlyAdded == 1) "" else "s"} to your SM-2 Recall Deck! 🧠")
+            } else {
+                GabAIUtils.showSnackbar(this, "All key words are already in your SM-2 Deck!")
+            }
+        }
+    }
+
+    private fun saveParagraphVocabWordToSrs(
+        item: OverviewCache.ParagraphVocabItem,
+        fullParagraph: String,
+        showToast: Boolean = true
+    ) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val db = FirebaseFirestore.getInstance()
+        val now = System.currentTimeMillis()
+        val docId = "${now}_${item.word.lowercase().replace(Regex("[^a-z0-9]"), "").take(16)}"
+
+        val historyEntry = hashMapOf(
+            "word" to item.word,
+            "explanation" to item.meaning,
+            "timestamp" to now,
+            "originalContext" to fullParagraph.take(650),
+            "partOfSpeech" to item.partOfSpeech,
+            "phonetics" to item.phonetics,
+            "inSentenceRole" to item.roleInParagraph,
+            "nextReview" to now,
+            "interval" to 0,
+            "repetitionCount" to 0,
+            "easeFactor" to SrsScheduler.DEFAULT_EASE_FACTOR,
+            "lapses" to 0,
+            "totalReviews" to 0
+        )
+
+        db.collection("users").document(uid)
+            .collection("history").document(docId)
+            .set(historyEntry)
+            .addOnSuccessListener {
+                SrsTelemetrySync.syncForUser(uid)
+                if (showToast) {
+                    GabAIUtils.showSnackbar(this, "Added \"${item.word}\" to SM-2 Deck (EF 2.50 • Day 1) 🧠")
+                }
+            }
+    }
+
+    private fun safeFirestoreDocId(raw: String): String {
+        val trimmed = raw.trim().replace("/", "-")
+        if (trimmed.isEmpty()) return ""
+        return if (trimmed.length <= 80) {
+            trimmed
+        } else {
+            "para_${trimmed.hashCode().toString().replace("-", "n")}"
         }
     }
 
@@ -876,8 +1274,9 @@ class OverviewActivity : AppCompatActivity() {
             "inSentenceRole" to inSentenceRole
         )
 
+        val favDocId = safeFirestoreDocId(word).ifEmpty { System.currentTimeMillis().toString() }
         db.collection("users").document(uid)
-            .collection("favorites").document(word)
+            .collection("favorites").document(favDocId)
             .set(favEntry)
             .addOnSuccessListener {
                 if (BuildConfig.DEBUG) android.util.Log.d("GabAI_DB", "Favorite synced to cloud")

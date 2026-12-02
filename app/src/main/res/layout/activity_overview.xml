@@ -137,6 +137,23 @@
                             android:layout_height="1dp"
                             android:layout_weight="1" />
 
+                        <TextView
+                            android:id="@+id/btn_toggle_context_scope"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_translucent"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:fontFamily="@font/font_plus_jakarta_sans"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
+                            android:text="📄 Full Paragraph ⇄"
+                            android:textColor="#FFFFFF"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+
                         <com.example.gabai.GabAiLoadingView
                             android:id="@+id/progress_tts_selected"
                             android:layout_width="22dp"
@@ -557,6 +574,81 @@
                                 tools:text="Functions as the cellular site where chlorophyll captures sunlight to drive the reaction." />
                         </LinearLayout>
 
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- ========================================================= -->
+                <!-- 3.5 PARAGRAPH KEY VOCABULARY -> SM-2 DECK BRIDGE CARD     -->
+                <!-- ========================================================= -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_paragraph_vocab"
+                    style="@style/Widget.Material3.CardView.Filled"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="20dp"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="#FFFFFF"
+                    app:cardCornerRadius="22dp"
+                    app:cardElevation="0dp"
+                    app:contentPadding="0dp"
+                    app:strokeColor="#E0E7FF"
+                    app:strokeWidth="1.2dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:letterSpacing="0.06"
+                                android:text="🧠 KEY VOCABULARY IN PARAGRAPH"
+                                android:textColor="#5341CD"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btn_save_all_paragraph_vocab"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_pill_translucent"
+                                android:backgroundTint="#EEF2FF"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:paddingHorizontal="10dp"
+                                android:paddingVertical="5dp"
+                                android:text="+ Save All to SM-2"
+                                android:textColor="#5341CD"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:layout_marginBottom="10dp"
+                            android:fontFamily="@font/font_nunito_sans"
+                            android:text="Tap a word to inspect it in full paragraph context, or add it directly to your SM-2 Recall Deck."
+                            android:textColor="#64748B"
+                            android:textSize="12sp" />
+
+                        <LinearLayout
+                            android:id="@+id/ll_paragraph_vocab_list"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 

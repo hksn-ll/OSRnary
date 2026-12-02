@@ -65,6 +65,38 @@
                     android:maxLines="1"
                     android:ellipsize="end" />
             </LinearLayout>
+
+            <!-- Sticky Countdown Timer Chip (Visible on Timed Weekly Assessments) -->
+            <LinearLayout
+                android:id="@+id/chip_weekly_timer_container"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_pill_translucent"
+                android:backgroundTint="#F4F0FF"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⏱️"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tv_weekly_timer_countdown"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:fontFamily="@font/font_plus_jakarta_sans"
+                    android:text="15:00"
+                    android:textColor="#5341CD"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
     </com.example.gabai.FastBlurView>
 
@@ -136,6 +168,22 @@
                                 android:layout_weight="1" />
 
                             <TextView
+                                android:id="@+id/tv_weekly_reading_timer"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_pill_translucent"
+                                android:backgroundTint="#EEF2FF"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:paddingHorizontal="10dp"
+                                android:paddingVertical="4dp"
+                                android:text="⏱️ 00:00"
+                                android:textColor="#5341CD"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+
+                            <TextView
                                 android:id="@+id/tv_passage_word_count"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -161,6 +209,24 @@
                             android:textColor="#0F172A"
                             android:textSize="19sp"
                             android:textStyle="bold" />
+
+                        <!-- Timed Assessment Integrity Banner -->
+                        <TextView
+                            android:id="@+id/tv_weekly_timed_notice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_pill_translucent"
+                            android:backgroundTint="#FEF3C7"
+                            android:fontFamily="@font/font_plus_jakarta_sans"
+                            android:lineSpacingExtra="2dp"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="8dp"
+                            android:text="⏱️ Timed Assessment • Timer runs in real time and auto-submits at 00:00."
+                            android:textColor="#92400E"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
 
                         <!-- Guidance Banner -->
                         <TextView
@@ -827,7 +893,23 @@
                         android:textColor="#64748B"
                         android:textSize="13sp"
                         android:layout_marginTop="2dp"
-                        android:layout_marginBottom="16dp" />
+                        android:layout_marginBottom="10dp" />
+
+                    <TextView
+                        android:id="@+id/tv_result_timing_summary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:backgroundTint="#EEF2FF"
+                        android:fontFamily="@font/font_plus_jakarta_sans"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="5dp"
+                        android:text="⏱️ Completed in 4m 12s"
+                        android:textColor="#5341CD"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <!-- Score Badge Pill -->
                     <LinearLayout

@@ -100,6 +100,7 @@ class QuizEditorActivity : AppCompatActivity() {
         GabAIUtils.addSpringPressEffect(btnSaveQuiz) { saveAndPublish() }
 
         val cardMeta = findViewById<View>(R.id.card_assessment_meta)
+        val cardMaterialSettings = findViewById<View>(R.id.card_material_quiz_settings)
         val etTitle = findViewById<EditText>(R.id.et_assessment_title)
         val tvDueDate = findViewById<TextView>(R.id.tv_due_date)
         val etPassage = findViewById<EditText>(R.id.et_assessment_passage)
@@ -107,6 +108,19 @@ class QuizEditorActivity : AppCompatActivity() {
         val btnTogglePassage = findViewById<TextView>(R.id.btn_toggle_editor_passage)
         val headerPassage = findViewById<View>(R.id.header_editor_passage)
         val btnDeleteAssessment = findViewById<ImageButton>(R.id.btn_delete_assessment)
+        val spinnerAssessmentTimer = findViewById<Spinner>(R.id.spinner_assessment_timer)
+        val spinnerMaterialTimer = findViewById<Spinner>(R.id.spinner_material_timer)
+
+        spinnerAssessmentTimer?.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            AssessmentTimerHelper.presetLabels(highlightDefault15 = true)
+        )
+        spinnerMaterialTimer?.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            AssessmentTimerHelper.presetLabels(highlightDefault15 = false)
+        )
 
         targetClassId = intent.getStringExtra("TARGET_CLASS_ID") ?: intent.getStringExtra("CLASS_ID") ?: ""
         targetClassName = intent.getStringExtra("TARGET_CLASS_NAME") ?: intent.getStringExtra("CLASS_NAME") ?: ""
@@ -136,6 +150,7 @@ class QuizEditorActivity : AppCompatActivity() {
 
         if (isWeeklyAssessment) {
             cardMeta.visibility = View.VISIBLE
+            cardMaterialSettings?.visibility = View.GONE
             etTitle.setText(defaultTitle)
             if (initialPassage.isNotEmpty()) {
                 etPassage?.setText(initialPassage)
@@ -158,6 +173,10 @@ class QuizEditorActivity : AppCompatActivity() {
                 findViewById<TextView>(R.id.tv_editor_title)?.text = "Weekly Assessment Builder"
                 (btnSaveQuiz as? TextView)?.text = "Publish to Class ➔"
                 btnDeleteAssessment?.visibility = View.GONE
+                // Default new weekly assessments to 15 minutes (recommended anti-cheating baseline)
+                spinnerAssessmentTimer?.setSelection(
+                    AssessmentTimerHelper.indexForTimerMinutes(AssessmentTimerHelper.DEFAULT_WEEKLY_TIMER_MINUTES)
+                )
             }
 
             loadTeacherClasses()
@@ -166,9 +185,12 @@ class QuizEditorActivity : AppCompatActivity() {
             }
         } else {
             cardMeta.visibility = View.GONE
+            cardMaterialSettings?.visibility = View.VISIBLE
+            findViewById<EditText>(R.id.et_material_target_items)?.setText(targetItems.toString())
+            spinnerMaterialTimer?.setSelection(0) // Default untimed for material reading quizzes
             btnDeleteAssessment?.visibility = View.GONE
-            if (initialJson == "[]" && materialId.isNotEmpty()) {
-                loadExistingMaterialQuiz()
+            if (materialId.isNotEmpty()) {
+                loadExistingMaterialQuiz(skipQuestionsIfPresent = initialJson != "[]")
             }
         }
 
@@ -199,6 +221,7 @@ class QuizEditorActivity : AppCompatActivity() {
                 val cId = doc.getString("classId") ?: ""
                 val cName = doc.getString("className") ?: ""
                 val quizJson = doc.getString("quiz_pool_json") ?: "[]"
+                val existingTimer = (doc.getLong("timerMinutes") ?: doc.getLong("durationMinutes") ?: 0L).toInt()
 
                 subjectId = doc.getString("subjectId") ?: subjectId
                 subjectName = doc.getString("subjectName") ?: subjectName
@@ -209,6 +232,9 @@ class QuizEditorActivity : AppCompatActivity() {
                 findViewById<EditText>(R.id.et_assessment_title)?.setText(title)
                 findViewById<EditText>(R.id.et_assessment_passage)?.setText(passage)
                 findViewById<EditText>(R.id.et_target_items)?.setText(qCount.toString())
+                findViewById<Spinner>(R.id.spinner_assessment_timer)?.setSelection(
+                    AssessmentTimerHelper.indexForTimerMinutes(existingTimer)
+                )
 
                 dueDateMillis = due
                 findViewById<TextView>(R.id.tv_due_date)?.let { updateDueDateDisplay(it) }
@@ -235,16 +261,21 @@ class QuizEditorActivity : AppCompatActivity() {
             }
     }
 
-    private fun loadExistingMaterialQuiz() {
-        GabAIUtils.showGlobalLoading(this, "Loading quiz questions...")
+    private fun loadExistingMaterialQuiz(skipQuestionsIfPresent: Boolean = false) {
+        GabAIUtils.showGlobalLoading(this, "Loading quiz settings...")
         db.collection("library_materials").document(materialId).get()
             .addOnSuccessListener { doc ->
                 GabAIUtils.hideGlobalLoading(this)
                 if (!doc.exists()) return@addOnSuccessListener
                 val quizJson = doc.getString("quiz_pool_json") ?: "[]"
                 val maxItems = doc.getLong("quiz_max_items")?.toInt() ?: 5
+                val timerMins = (doc.getLong("quiz_timer_minutes") ?: doc.getLong("timerMinutes") ?: 0L).toInt()
                 findViewById<EditText>(R.id.et_target_items)?.setText(maxItems.toString())
-                if (container.childCount == 0 && quizJson != "[]") {
+                findViewById<EditText>(R.id.et_material_target_items)?.setText(maxItems.toString())
+                findViewById<Spinner>(R.id.spinner_material_timer)?.setSelection(
+                    AssessmentTimerHelper.indexForTimerMinutes(timerMins)
+                )
+                if (!skipQuestionsIfPresent && container.childCount == 0 && quizJson != "[]") {
                     loadInitialQuestions(quizJson)
                 }
             }
@@ -713,7 +744,13 @@ class QuizEditorActivity : AppCompatActivity() {
             jsonArray.put(qObj)
         }
 
-        var targetItems = findViewById<EditText>(R.id.et_target_items)?.text.toString().toIntOrNull() ?: if (isWeeklyAssessment) 10 else 5
+        var targetItems = if (isWeeklyAssessment) {
+            findViewById<EditText>(R.id.et_target_items)?.text.toString().toIntOrNull() ?: 10
+        } else {
+            findViewById<EditText>(R.id.et_material_target_items)?.text?.toString()?.toIntOrNull()
+                ?: findViewById<EditText>(R.id.et_target_items)?.text.toString().toIntOrNull()
+                ?: 5
+        }
         if (targetItems > 20) targetItems = 20
 
         if (container.childCount < targetItems) {
@@ -745,6 +782,8 @@ class QuizEditorActivity : AppCompatActivity() {
 
             val targetClass = enrolledClasses[selectedClassPos]
             val uid = auth.currentUser?.uid ?: ""
+            val timerPos = findViewById<Spinner>(R.id.spinner_assessment_timer)?.selectedItemPosition ?: 0
+            val selectedTimerMinutes = AssessmentTimerHelper.PRESET_MINUTES.getOrElse(timerPos) { 0 }
 
             if (assessmentId.isNotEmpty()) {
                 GabAIUtils.showGlobalLoading(this, "Saving changes...")
@@ -758,6 +797,8 @@ class QuizEditorActivity : AppCompatActivity() {
                     "className" to targetClass.name,
                     "schoolId" to targetClass.schoolId,
                     "dueDate" to dueDateMillis,
+                    "timerMinutes" to selectedTimerMinutes,
+                    "durationMinutes" to selectedTimerMinutes,
                     "quiz_pool_json" to jsonArray.toString(),
                     "questionCount" to container.childCount,
                     "targetItems" to targetItems,
@@ -788,6 +829,8 @@ class QuizEditorActivity : AppCompatActivity() {
                     "teacherId" to uid,
                     "teacherName" to teacherFullName,
                     "dueDate" to dueDateMillis,
+                    "timerMinutes" to selectedTimerMinutes,
+                    "durationMinutes" to selectedTimerMinutes,
                     "sourceType" to sourceType,
                     "sourceRef" to sourceRef,
                     "quiz_pool_json" to jsonArray.toString(),
@@ -810,10 +853,13 @@ class QuizEditorActivity : AppCompatActivity() {
             }
         } else {
             GabAIUtils.showGlobalLoading(this, "Publishing to material...")
+            val matTimerPos = findViewById<Spinner>(R.id.spinner_material_timer)?.selectedItemPosition ?: 0
+            val matTimerMinutes = AssessmentTimerHelper.PRESET_MINUTES.getOrElse(matTimerPos) { 0 }
 
             db.collection("library_materials").document(materialId).update(
                 "quiz_pool_json", jsonArray.toString(),
-                "quiz_max_items", targetItems
+                "quiz_max_items", targetItems,
+                "quiz_timer_minutes", matTimerMinutes
             ).addOnSuccessListener {
                 GabAIUtils.hideGlobalLoading(this)
                 Toast.makeText(this, "Quiz Published!", Toast.LENGTH_SHORT).show()

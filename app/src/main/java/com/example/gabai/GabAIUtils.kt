@@ -455,7 +455,8 @@ object GabAIUtils {
     enum class TextSpanType {
         WORD,
         PHRASE,
-        SENTENCE
+        SENTENCE,
+        PARAGRAPH
     }
 
     data class TextSpanClassification(
@@ -469,17 +470,20 @@ object GabAIUtils {
 
     /**
      * Accurately categorizes selected text as a single Word, a multi-word Phrase (e.g. "Daily Quests"),
-     * or a full Sentence. Strips trailing punctuation to prevent OCR noise from converting titles/phrases
-     * into sentences.
+     * a full Sentence, or a Whole Paragraph. Strips trailing punctuation to prevent OCR noise from
+     * converting titles/phrases into sentences.
      */
-    fun classifyTextSpan(text: String): TextSpanClassification {
+    fun classifyTextSpan(text: String, forceParagraph: Boolean = false): TextSpanClassification {
         val trimmed = text.trim()
         val clean = trimmed.trim('.', '!', '?', ':', ';', ',', '"', '\'', '-', '—', '“', '”', '`', ' ')
         val words = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
         val count = words.size
         val hasTerminalPunctuation = trimmed.let { it.endsWith(".") || it.endsWith("?") || it.endsWith("!") }
+        val sentenceCount = ParagraphOcrReconstructor.splitIntoSentences(trimmed).size
 
         val type = when {
+            forceParagraph && count >= 6 -> TextSpanType.PARAGRAPH
+            count >= 25 || (count >= 16 && sentenceCount >= 2) -> TextSpanType.PARAGRAPH
             count <= 1 -> TextSpanType.WORD
             count in 2..7 && (!hasTerminalPunctuation || count <= 5) -> TextSpanType.PHRASE
             else -> TextSpanType.SENTENCE
@@ -489,24 +493,27 @@ object GabAIUtils {
             TextSpanType.WORD -> "TARGET WORD"
             TextSpanType.PHRASE -> "KEY PHRASE ($count WORDS)"
             TextSpanType.SENTENCE -> "FULL SENTENCE ($count WORDS)"
+            TextSpanType.PARAGRAPH -> "WHOLE PARAGRAPH ($count WORDS)"
         }
 
         val speakLabel = when (type) {
             TextSpanType.WORD -> "Word"
             TextSpanType.PHRASE -> "Phrase"
             TextSpanType.SENTENCE -> "Sentence"
+            TextSpanType.PARAGRAPH -> "Paragraph"
         }
 
         val actionLabel = when (type) {
             TextSpanType.WORD -> "Explain Word  →"
             TextSpanType.PHRASE -> "Explain Phrase  →"
             TextSpanType.SENTENCE -> "Explain Sentence  →"
+            TextSpanType.PARAGRAPH -> "Explain Paragraph  →"
         }
 
         return TextSpanClassification(
             type = type,
             wordCount = count,
-            cleanText = clean,
+            cleanText = if (type == TextSpanType.PARAGRAPH || type == TextSpanType.SENTENCE) trimmed else clean,
             badgeLabel = badge,
             targetSpeakLabel = speakLabel,
             actionButtonLabel = actionLabel
@@ -514,16 +521,17 @@ object GabAIUtils {
     }
 
     /**
-     * Determines whether context surrounding a selection is a phrase, sentence, or passage.
+     * Determines whether context surrounding a selection is a phrase, sentence, or paragraph.
      */
     fun classifyContextLabel(contextText: String, targetSpanType: TextSpanType = TextSpanType.WORD): String {
         val clean = contextText.trim().trim('.', '!', '?', ':', ';', ',', '"', '\'', '-', '—')
         val words = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
         val hasTerminalPunct = contextText.trim().let { it.endsWith(".") || it.endsWith("?") || it.endsWith("!") }
+        val sentenceCount = ParagraphOcrReconstructor.splitIntoSentences(contextText).size
         val isTrueSentence = words.size >= 8 || (words.size >= 5 && hasTerminalPunct)
 
         return when {
-            words.size > 25 -> "Passage"
+            words.size > 22 || sentenceCount >= 2 -> "Paragraph"
             isTrueSentence -> "Sentence"
             targetSpanType == TextSpanType.PHRASE -> "Context"
             targetSpanType == TextSpanType.WORD -> if (words.size in 2..7) "Context" else "Sentence"

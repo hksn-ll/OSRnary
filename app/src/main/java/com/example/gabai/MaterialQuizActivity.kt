@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
+import android.os.CountDownTimer
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Button
@@ -29,6 +30,16 @@ class MaterialQuizActivity : AppCompatActivity() {
     private val auth = FirebaseAuth.getInstance()
     private val sessionResults = mutableListOf<Map<String, Any>>()
     private var materialId = ""
+
+    // Wall-Clock Timer & Anti-Cheating Integrity State
+    private var quizTimerMinutes = 0
+    private var quizStartedAtMs = 0L
+    private var deadlineEpochMs = 0L
+    private var focusLossCount = 0
+    private var pendingFocusLossNotice = false
+    private var isFinalized = false
+    private var lastUrgencyAlert = AssessmentTimerHelper.TimerUrgency.NORMAL
+    private var countDownTimer: CountDownTimer? = null
 
     private val prefName: String
         get() = "material_quiz_session_${materialId}_${auth.currentUser?.uid ?: ""}"
@@ -91,22 +102,111 @@ class MaterialQuizActivity : AppCompatActivity() {
         checkIfAlreadyPassed()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (quizTimerMinutes > 0 && !isFinalized && quizList.isNotEmpty() && currentQuizIndex < quizList.size && deadlineEpochMs > 0L) {
+            startOrResumeMaterialTimer()
+            if (pendingFocusLossNotice) {
+                pendingFocusLossNotice = false
+                GabAIUtils.showSnackbar(this, "⚠️ App switch #$focusLossCount recorded during timed quiz.")
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
-        if (quizList.isNotEmpty() && currentQuizIndex < quizList.size) {
+        if (!isFinalized && quizList.isNotEmpty() && currentQuizIndex < quizList.size) {
             saveCurrentSession()
         }
     }
 
     override fun onStop() {
         super.onStop()
-        if (quizList.isNotEmpty() && currentQuizIndex < quizList.size) {
+        if (!isFinalized && quizList.isNotEmpty() && currentQuizIndex < quizList.size) {
+            if (quizTimerMinutes > 0 && !isFinishing && !isChangingConfigurations) {
+                focusLossCount++
+                pendingFocusLossNotice = true
+            }
             saveCurrentSession()
         }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        countDownTimer?.cancel()
+        countDownTimer = null
+    }
+
+    private fun startOrResumeMaterialTimer() {
+        if (quizTimerMinutes <= 0 || isFinalized) return
+        val chipContainer = findViewById<View>(R.id.chip_material_timer_container)
+        val tvCountdown = findViewById<TextView>(R.id.tv_material_timer_countdown)
+        chipContainer?.visibility = View.VISIBLE
+
+        if (quizStartedAtMs == 0L) quizStartedAtMs = System.currentTimeMillis()
+        if (deadlineEpochMs == 0L) {
+            deadlineEpochMs = System.currentTimeMillis() + (quizTimerMinutes * 60_000L)
+            saveCurrentSession()
+        }
+
+        val initialRemaining = AssessmentTimerHelper.computeRemainingMs(deadlineEpochMs, System.currentTimeMillis())
+        if (initialRemaining <= 0L) {
+            updateMaterialTimerUi(0L, chipContainer, tvCountdown)
+            showFinalResults(timedOut = true)
+            return
+        }
+
+        countDownTimer?.cancel()
+        updateMaterialTimerUi(initialRemaining, chipContainer, tvCountdown)
+        countDownTimer = object : CountDownTimer(initialRemaining, 1000L) {
+            override fun onTick(millisUntilFinished: Long) {
+                val wallRem = AssessmentTimerHelper.computeRemainingMs(deadlineEpochMs, System.currentTimeMillis())
+                updateMaterialTimerUi(wallRem, chipContainer, tvCountdown)
+                if (wallRem <= 0L) {
+                    cancel()
+                    showFinalResults(timedOut = true)
+                }
+            }
+
+            override fun onFinish() {
+                updateMaterialTimerUi(0L, chipContainer, tvCountdown)
+                showFinalResults(timedOut = true)
+            }
+        }.start()
+    }
+
+    private fun updateMaterialTimerUi(remainingMs: Long, chipContainer: View?, tvCountdown: TextView?) {
+        tvCountdown?.text = AssessmentTimerHelper.formatCountdown(remainingMs)
+        val urgency = AssessmentTimerHelper.classifyUrgency(remainingMs)
+        when (urgency) {
+            AssessmentTimerHelper.TimerUrgency.NORMAL -> {
+                chipContainer?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F4F0FF"))
+                tvCountdown?.setTextColor(Color.parseColor("#5341CD"))
+            }
+            AssessmentTimerHelper.TimerUrgency.WARNING -> {
+                chipContainer?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FEF3C7"))
+                tvCountdown?.setTextColor(Color.parseColor("#B45309"))
+                if (lastUrgencyAlert == AssessmentTimerHelper.TimerUrgency.NORMAL) {
+                    lastUrgencyAlert = AssessmentTimerHelper.TimerUrgency.WARNING
+                    GabAIUtils.showSnackbar(this, "⚠️ Less than 3 minutes left!")
+                }
+            }
+            AssessmentTimerHelper.TimerUrgency.CRITICAL,
+            AssessmentTimerHelper.TimerUrgency.EXPIRED -> {
+                chipContainer?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FEE2E2"))
+                tvCountdown?.setTextColor(Color.parseColor("#DC2626"))
+                if (lastUrgencyAlert != AssessmentTimerHelper.TimerUrgency.CRITICAL && lastUrgencyAlert != AssessmentTimerHelper.TimerUrgency.EXPIRED) {
+                    lastUrgencyAlert = urgency
+                    if (urgency == AssessmentTimerHelper.TimerUrgency.CRITICAL) {
+                        GabAIUtils.showSnackbar(this, "🚨 Less than 1 minute left!")
+                    }
+                }
+            }
+        }
+    }
+
     private fun saveCurrentSession() {
-        if (materialId.isEmpty() || quizList.isEmpty()) return
+        if (materialId.isEmpty() || quizList.isEmpty() || isFinalized) return
         val prefs = getSharedPreferences(prefName, Context.MODE_PRIVATE)
         val jsonArray = JSONArray()
         for (q in quizList) {
@@ -142,6 +242,10 @@ class MaterialQuizActivity : AppCompatActivity() {
             .putInt("saved_current_index", currentQuizIndex)
             .putInt("saved_score", currentScore)
             .putInt("saved_attempts", totalAttempts)
+            .putInt("saved_timer_minutes", quizTimerMinutes)
+            .putLong("saved_quiz_started_at", quizStartedAtMs)
+            .putLong("saved_deadline_epoch", deadlineEpochMs)
+            .putInt("saved_focus_loss_count", focusLossCount)
             .apply()
     }
 
@@ -171,6 +275,10 @@ class MaterialQuizActivity : AppCompatActivity() {
                 currentQuizIndex = prefs.getInt("saved_current_index", 0)
                 currentScore = prefs.getInt("saved_score", 0)
                 totalAttempts = prefs.getInt("saved_attempts", 0)
+                quizTimerMinutes = prefs.getInt("saved_timer_minutes", 0)
+                quizStartedAtMs = prefs.getLong("saved_quiz_started_at", 0L)
+                deadlineEpochMs = prefs.getLong("saved_deadline_epoch", 0L)
+                focusLossCount = prefs.getInt("saved_focus_loss_count", 0)
 
                 sessionResults.clear()
                 val resultsStr = prefs.getString("saved_session_results", null)
@@ -203,6 +311,7 @@ class MaterialQuizActivity : AppCompatActivity() {
                 findViewById<View>(R.id.options_container).visibility = View.VISIBLE
                 findViewById<Button>(R.id.btn_restart).setOnClickListener { finish() }
                 showCurrentQuestion()
+                if (quizTimerMinutes > 0) startOrResumeMaterialTimer()
                 GabAIUtils.showSnackbar(this, "Resumed saved quiz session! 📖")
                 return true
             }
@@ -282,6 +391,7 @@ class MaterialQuizActivity : AppCompatActivity() {
             .addOnSuccessListener { doc ->
                 val jsonStr = doc.getString("quiz_pool_json") ?: "[]"
                 val maxItems = doc.getLong("quiz_max_items")?.toInt() ?: 5
+                quizTimerMinutes = (doc.getLong("quiz_timer_minutes") ?: doc.getLong("timerMinutes") ?: 0L).toInt().coerceIn(0, 120)
 
                 try {
                     val jsonArray = JSONArray(jsonStr)
@@ -312,9 +422,14 @@ class MaterialQuizActivity : AppCompatActivity() {
                     quizList = allQuestions.shuffled().take(maxItems).toMutableList()
 
                     if (quizList.isNotEmpty()) {
+                        quizStartedAtMs = System.currentTimeMillis()
+                        if (quizTimerMinutes > 0) {
+                            deadlineEpochMs = quizStartedAtMs + (quizTimerMinutes * 60_000L)
+                        }
                         findViewById<View>(R.id.options_container).visibility = View.VISIBLE
                         findViewById<Button>(R.id.btn_restart).setOnClickListener { finish() }
                         showCurrentQuestion()
+                        if (quizTimerMinutes > 0) startOrResumeMaterialTimer()
                     } else throw Exception("Empty Quiz Pool")
 
                 } catch (e: Exception) {
@@ -461,9 +576,16 @@ class MaterialQuizActivity : AppCompatActivity() {
         }
     }
 
-    private fun showFinalResults() {
+    private fun showFinalResults(timedOut: Boolean = false) {
+        if (isFinalized) return
+        isFinalized = true
+        countDownTimer?.cancel()
+        countDownTimer = null
+        findViewById<View>(R.id.chip_material_timer_container)?.visibility = View.GONE
         clearSavedSession()
         val isPassed = currentScore >= (quizList.size / 2.0)
+        val nowMs = System.currentTimeMillis()
+        val elapsedMs = if (quizStartedAtMs > 0L) (nowMs - quizStartedAtMs).coerceAtLeast(1_000L) else 0L
 
         // 🟢 PREVENT REPEAT XP FARMING EXPLOIT:
         // First mastery awards full 30 XP. Repeat reviews award +5 Review XP.
@@ -484,15 +606,19 @@ class MaterialQuizActivity : AppCompatActivity() {
         }
 
         val userId = auth.currentUser?.uid
-        if (userId != null && sessionResults.isNotEmpty()) {
+        if (userId != null && (sessionResults.isNotEmpty() || timedOut)) {
             val historyData = hashMapOf(
                 "quizType" to "material",
                 "materialId" to materialId,
                 "isPassed" to isPassed,
-                "timestamp" to System.currentTimeMillis(),
+                "timestamp" to nowMs,
                 "finalScore" to currentScore,
                 "totalAttempts" to totalAttempts,
                 "totalQuestions" to quizList.size,
+                "timerMinutes" to quizTimerMinutes,
+                "elapsedTimeMillis" to elapsedMs,
+                "timedOut" to timedOut,
+                "focusLossCount" to focusLossCount,
                 "xpEarned" to xpEarned,
                 "isFirstMastery" to isFirstMastery,
                 "items" to sessionResults
@@ -520,11 +646,12 @@ class MaterialQuizActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.final_score_text).apply {
             visibility = View.VISIBLE
             val totalQ = quizList.size.coerceAtLeast(1)
+            val timeNote = if (timedOut) "\n⏱️ Time expired — answers auto-submitted." else if (elapsedMs > 0L && quizTimerMinutes > 0) "\n⏱️ Completed in ${AssessmentTimerHelper.formatElapsedDuration(elapsedMs)}" else ""
             if (isPassed) {
-                text = "Quiz Passed! 🎉\nYou scored $currentScore / $totalQ"
+                text = "Quiz Passed! 🎉\nYou scored $currentScore / $totalQ$timeNote"
                 setTextColor(Color.parseColor("#059669"))
             } else {
-                text = "Quiz Failed. ❌\nYou scored $currentScore / $totalQ.\nYou must score at least 50% to pass."
+                text = "Quiz Failed. ❌\nYou scored $currentScore / $totalQ.\nYou must score at least 50% to pass.$timeNote"
                 setTextColor(Color.parseColor("#EF4444"))
             }
         }

@@ -2,8 +2,13 @@ package com.example.gabai
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
+import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
@@ -12,6 +17,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 class WeeklyAssessmentActivity : AppCompatActivity() {
 
@@ -32,6 +38,23 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
     private var studentAnswers = IntArray(0)
     private var hasFinishedReading = false
     private var isTeacherRedirected = false
+    private var isSubmitted = false
+
+    // Wall-Clock Timer & Anti-Cheating Telemetry
+    private var timerMinutes = 0
+    private var quizStartedAtMs = 0L
+    private var deadlineEpochMs = 0L
+    private var focusLossCount = 0
+    private var pendingFocusLossNotice = false
+    private var lastUrgencyAlert: AssessmentTimerHelper.TimerUrgency = AssessmentTimerHelper.TimerUrgency.NORMAL
+    private var countDownTimer: CountDownTimer? = null
+
+    // Stage 1 Passage Reading Stopwatch
+    private var readingStartTimeMillis = 0L
+    private var passageReadingSecs = 0L
+    private var readingSpeedWpm = 0
+    private val readingTimerHandler = Handler(Looper.getMainLooper())
+    private var readingTimerRunnable: Runnable? = null
 
     private val prefName: String
         get() = "weekly_assessment_session_${assessmentId}_${auth.currentUser?.uid ?: ""}"
@@ -131,12 +154,28 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
 
         btnDoneReadingWeekly.setOnClickListener {
             GabAIUtils.performHaptic(it)
+            if (readingStartTimeMillis > 0L) {
+                val elapsedSecs = ((System.currentTimeMillis() - readingStartTimeMillis) / 1000L).coerceAtLeast(1L)
+                if (timerMinutes > 0 && elapsedSecs < AssessmentTimerHelper.MIN_READING_GUARDRAIL_SECS) {
+                    GabAIUtils.showSnackbar(this, "Please take a moment to read the passage carefully before starting.")
+                    return@setOnClickListener
+                }
+                passageReadingSecs = elapsedSecs
+                val wc = readingPassage.split(Regex("\\s+")).count { token -> token.isNotBlank() }
+                readingSpeedWpm = AssessmentTimerHelper.calculateWpm(wc, passageReadingSecs)
+            }
+            stopReadingStopwatch()
             hasFinishedReading = true
+            if (quizStartedAtMs == 0L) quizStartedAtMs = System.currentTimeMillis()
+            if (timerMinutes > 0 && deadlineEpochMs == 0L) {
+                deadlineEpochMs = System.currentTimeMillis() + (timerMinutes * 60_000L)
+            }
             saveCurrentSession()
             layoutPassageReading.visibility = View.GONE
             layoutRunner.visibility = View.VISIBLE
             layoutResults.visibility = View.GONE
             displayCurrentQuestion()
+            if (timerMinutes > 0) startOrResumeWallClockTimer()
         }
 
         btnCloseInlinePassage.setOnClickListener {
@@ -204,6 +243,20 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
         loadAssessmentData()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (timerMinutes > 0 && !isSubmitted && layoutRunner.visibility == View.VISIBLE && deadlineEpochMs > 0L) {
+            startOrResumeWallClockTimer()
+            if (pendingFocusLossNotice) {
+                pendingFocusLossNotice = false
+                GabAIUtils.showSnackbar(
+                    this,
+                    "⚠️ App switch #$focusLossCount recorded. Stay inside GabAI during timed assessments."
+                )
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         saveCurrentSession()
@@ -211,11 +264,130 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        val isActivelyTakingTimed = timerMinutes > 0 &&
+            !isSubmitted &&
+            !isFinishing &&
+            !isChangingConfigurations &&
+            layoutResults.visibility != View.VISIBLE &&
+            (layoutRunner.visibility == View.VISIBLE || layoutPassageReading.visibility == View.VISIBLE)
+        if (isActivelyTakingTimed) {
+            focusLossCount++
+            pendingFocusLossNotice = true
+        }
         saveCurrentSession()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        countDownTimer?.cancel()
+        countDownTimer = null
+        stopReadingStopwatch()
+    }
+
+    private fun startReadingStopwatch() {
+        val tvReadTimer = findViewById<TextView>(R.id.tv_weekly_reading_timer)
+        if (readingStartTimeMillis == 0L) {
+            readingStartTimeMillis = System.currentTimeMillis()
+        }
+        tvReadTimer?.visibility = View.VISIBLE
+        stopReadingStopwatch()
+        readingTimerRunnable = object : Runnable {
+            override fun run() {
+                val elapsedSecs = ((System.currentTimeMillis() - readingStartTimeMillis) / 1000L).coerceAtLeast(0L)
+                val m = elapsedSecs / 60L
+                val s = elapsedSecs % 60L
+                tvReadTimer?.text = String.format(Locale.US, "⏱️ %02d:%02d", m, s)
+                readingTimerHandler.postDelayed(this, 1000L)
+            }
+        }
+        readingTimerHandler.post(readingTimerRunnable!!)
+    }
+
+    private fun stopReadingStopwatch() {
+        readingTimerRunnable?.let { readingTimerHandler.removeCallbacks(it) }
+        readingTimerRunnable = null
+    }
+
+    private fun startOrResumeWallClockTimer() {
+        if (timerMinutes <= 0 || isSubmitted) return
+        val chipContainer = findViewById<View>(R.id.chip_weekly_timer_container)
+        val tvCountdown = findViewById<TextView>(R.id.tv_weekly_timer_countdown)
+        chipContainer?.visibility = View.VISIBLE
+
+        if (quizStartedAtMs == 0L) quizStartedAtMs = System.currentTimeMillis()
+        if (deadlineEpochMs == 0L) {
+            deadlineEpochMs = System.currentTimeMillis() + (timerMinutes * 60_000L)
+            saveCurrentSession()
+        }
+
+        val initialRemaining = AssessmentTimerHelper.computeRemainingMs(deadlineEpochMs, System.currentTimeMillis())
+        if (initialRemaining <= 0L) {
+            updateTimerUi(0L, chipContainer, tvCountdown)
+            handleTimeExpired()
+            return
+        }
+
+        countDownTimer?.cancel()
+        updateTimerUi(initialRemaining, chipContainer, tvCountdown)
+        countDownTimer = object : CountDownTimer(initialRemaining, 1000L) {
+            override fun onTick(millisUntilFinished: Long) {
+                val wallRemaining = AssessmentTimerHelper.computeRemainingMs(deadlineEpochMs, System.currentTimeMillis())
+                updateTimerUi(wallRemaining, chipContainer, tvCountdown)
+                if (wallRemaining <= 0L) {
+                    cancel()
+                    handleTimeExpired()
+                }
+            }
+
+            override fun onFinish() {
+                updateTimerUi(0L, chipContainer, tvCountdown)
+                handleTimeExpired()
+            }
+        }.start()
+    }
+
+    private fun updateTimerUi(remainingMs: Long, chipContainer: View?, tvCountdown: TextView?) {
+        tvCountdown?.text = AssessmentTimerHelper.formatCountdown(remainingMs)
+        val urgency = AssessmentTimerHelper.classifyUrgency(remainingMs)
+        when (urgency) {
+            AssessmentTimerHelper.TimerUrgency.NORMAL -> {
+                chipContainer?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F4F0FF"))
+                tvCountdown?.setTextColor(Color.parseColor("#5341CD"))
+            }
+            AssessmentTimerHelper.TimerUrgency.WARNING -> {
+                chipContainer?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FEF3C7"))
+                tvCountdown?.setTextColor(Color.parseColor("#B45309"))
+                if (lastUrgencyAlert == AssessmentTimerHelper.TimerUrgency.NORMAL) {
+                    lastUrgencyAlert = AssessmentTimerHelper.TimerUrgency.WARNING
+                    GabAIUtils.performHaptic(chipContainer, HapticFeedbackConstants.CLOCK_TICK)
+                    GabAIUtils.showSnackbar(this, "⚠️ Less than 3 minutes remaining!")
+                }
+            }
+            AssessmentTimerHelper.TimerUrgency.CRITICAL,
+            AssessmentTimerHelper.TimerUrgency.EXPIRED -> {
+                chipContainer?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FEE2E2"))
+                tvCountdown?.setTextColor(Color.parseColor("#DC2626"))
+                if (lastUrgencyAlert != AssessmentTimerHelper.TimerUrgency.CRITICAL && lastUrgencyAlert != AssessmentTimerHelper.TimerUrgency.EXPIRED) {
+                    lastUrgencyAlert = urgency
+                    GabAIUtils.performHaptic(chipContainer, HapticFeedbackConstants.REJECT)
+                    if (urgency == AssessmentTimerHelper.TimerUrgency.CRITICAL) {
+                        GabAIUtils.showSnackbar(this, "🚨 Less than 1 minute left! Auto-submits at 00:00.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleTimeExpired() {
+        if (isSubmitted || isFinishing || isDestroyed) return
+        countDownTimer?.cancel()
+        countDownTimer = null
+        GabAIUtils.showSnackbar(this, "⏱️ Time's up! Submitting your recorded answers now...")
+        submitAssessment(isTimedOut = true)
+    }
+
     private fun saveCurrentSession() {
-        if (assessmentId.isEmpty() || questions.isEmpty() || layoutResults.visibility == View.VISIBLE) return
+        if (assessmentId.isEmpty() || questions.isEmpty() || isSubmitted || layoutResults.visibility == View.VISIBLE) return
         try {
             val prefs = getSharedPreferences(prefName, Context.MODE_PRIVATE)
             val jsonArray = JSONArray()
@@ -238,6 +410,11 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
                 .putString("saved_answers", answersArray.toString())
                 .putInt("saved_current_index", currentIndex)
                 .putBoolean("saved_has_finished_reading", hasFinishedReading)
+                .putLong("saved_quiz_started_at", quizStartedAtMs)
+                .putLong("saved_deadline_epoch", deadlineEpochMs)
+                .putInt("saved_focus_loss_count", focusLossCount)
+                .putLong("saved_passage_reading_secs", passageReadingSecs)
+                .putInt("saved_reading_wpm", readingSpeedWpm)
                 .apply()
         } catch (_: Exception) {}
     }
@@ -274,6 +451,11 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
                 }
                 currentIndex = prefs.getInt("saved_current_index", 0).coerceIn(0, restoredQuestions.size - 1)
                 hasFinishedReading = prefs.getBoolean("saved_has_finished_reading", false) || studentAnswers.any { it != -1 }
+                quizStartedAtMs = prefs.getLong("saved_quiz_started_at", 0L)
+                deadlineEpochMs = prefs.getLong("saved_deadline_epoch", 0L)
+                focusLossCount = prefs.getInt("saved_focus_loss_count", 0)
+                passageReadingSecs = prefs.getLong("saved_passage_reading_secs", 0L)
+                readingSpeedWpm = prefs.getInt("saved_reading_wpm", 0)
                 progressBar.max = questions.size
                 return true
             }
@@ -321,6 +503,7 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
                 className = doc.getString("className") ?: ""
                 schoolId = doc.getString("schoolId") ?: ""
                 readingPassage = doc.getString("passage")?.trim() ?: ""
+                timerMinutes = (doc.getLong("timerMinutes") ?: doc.getLong("durationMinutes") ?: 0L).toInt().coerceIn(0, 120)
 
                 val ownerTeacherId = doc.getString("teacherId") ?: ""
                 if (ownerTeacherId.isNotEmpty() && ownerTeacherId == auth.currentUser?.uid) {
@@ -329,7 +512,19 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
                 }
 
                 findViewById<TextView>(R.id.tv_header_title).text = assessmentTitle
-                findViewById<TextView>(R.id.tv_header_subject).text = subjectName.uppercase()
+                findViewById<TextView>(R.id.tv_header_subject).text = if (timerMinutes > 0) {
+                    "${subjectName.uppercase()} • ⏱️ $timerMinutes MIN"
+                } else {
+                    subjectName.uppercase()
+                }
+
+                val timedNotice = findViewById<TextView>(R.id.tv_weekly_timed_notice)
+                if (timerMinutes > 0) {
+                    timedNotice?.visibility = View.VISIBLE
+                    timedNotice?.text = "⏱️ Timed Assessment ($timerMinutes min limit) • Timer runs in real time once questions start and auto-submits at 00:00. Leaving the app is logged."
+                } else {
+                    timedNotice?.visibility = View.GONE
+                }
 
                 val btnPassage = findViewById<View>(R.id.btn_read_passage)
                 if (readingPassage.isNotBlank()) {
@@ -419,8 +614,11 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
                     val percentage = submissionDoc.getLong("percentage")?.toInt() ?: ((score * 100) / total.coerceAtLeast(1))
                     val answersList = submissionDoc.get("answers") as? List<Map<String, Any>> ?: listOf()
                     val teacherRemark = submissionDoc.getString("teacherRemark") ?: ""
+                    val elapsedMs = submissionDoc.getLong("elapsedTimeMillis") ?: 0L
+                    val savedWpm = submissionDoc.getLong("readingSpeedWpm")?.toInt() ?: 0
+                    val wasTimedOut = submissionDoc.getBoolean("timedOut") ?: false
 
-                    showResultsView(score, total, percentage, answersList, teacherRemark)
+                    showResultsView(score, total, percentage, answersList, teacherRemark, elapsedMs, savedWpm, wasTimedOut)
                 } else {
                     showActivePhaseOrPassage()
                 }
@@ -435,10 +633,14 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
         if (readingPassage.isNotBlank() && !hasFinishedReading) {
             layoutPassageReading.visibility = View.VISIBLE
             layoutRunner.visibility = View.GONE
+            findViewById<View>(R.id.chip_weekly_timer_container)?.visibility = View.GONE
+            startReadingStopwatch()
         } else {
             layoutPassageReading.visibility = View.GONE
             layoutRunner.visibility = View.VISIBLE
+            if (quizStartedAtMs == 0L) quizStartedAtMs = System.currentTimeMillis()
             displayCurrentQuestion()
+            if (timerMinutes > 0) startOrResumeWallClockTimer()
         }
     }
 
@@ -564,10 +766,16 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
             return
         }
 
+        val exitMsg = if (timerMinutes > 0) {
+            "Your answers are saved, but the $timerMinutes-minute countdown keeps running in real time even if you exit!"
+        } else {
+            "Your assessment answers are safely preserved. You can resume anytime!"
+        }
+
         GabAIDialogs.showConfirmDialog(
             context = this,
             title = "Exit Assessment?",
-            message = "Your assessment answers are safely preserved. You can resume anytime!",
+            message = exitMsg,
             confirmText = "Exit",
             cancelText = "Keep Going",
             isDestructive = true,
@@ -607,8 +815,8 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
         }
     }
 
-    private fun submitAssessment() {
-        if (isTeacherRedirected) return
+    private fun submitAssessment(isTimedOut: Boolean = false) {
+        if (isTeacherRedirected || isSubmitted) return
         val gabaiPrefs = getSharedPreferences("GabAI_Prefs", Context.MODE_PRIVATE)
         val cachedRole = (gabaiPrefs.getString("cached_user_role", null) ?: gabaiPrefs.getString("user_role", ""))?.lowercase() ?: ""
         if (cachedRole == "teacher") {
@@ -617,7 +825,11 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
         }
 
         val uid = auth.currentUser?.uid ?: return
-        GabAIUtils.showGlobalLoading(this, "Calculating score and submitting...")
+        isSubmitted = true
+        countDownTimer?.cancel()
+        countDownTimer = null
+        stopReadingStopwatch()
+        GabAIUtils.showGlobalLoading(this, if (isTimedOut) "Time's up! Auto-submitting..." else "Calculating score and submitting...")
 
         var score = 0
         val submissionItems = mutableListOf<Map<String, Any>>()
@@ -654,13 +866,16 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
         val percentage = if (total > 0) (score * 100) / total else 0
         val isPassed = (percentage >= 50)
         val xpEarned = if (isPassed) 50 else 0
+        val nowMs = System.currentTimeMillis()
+        val elapsedMs = if (quizStartedAtMs > 0L) (nowMs - quizStartedAtMs).coerceAtLeast(1_000L) else 0L
 
         val studentGender = getSharedPreferences("GabAI_Prefs", Context.MODE_PRIVATE).getString("cached_user_gender", "unspecified") ?: "unspecified"
-        // 1. Save to assessment_submissions
-        val submissionData = hashMapOf(
+        // 1. Save to assessment_submissions (includes both studentId & studentUid for strict Firestore rule compliance)
+        val submissionData = hashMapOf<String, Any>(
             "assessmentId" to assessmentId,
             "assessmentTitle" to assessmentTitle,
             "subjectName" to subjectName,
+            "studentId" to uid,
             "studentUid" to uid,
             "studentName" to studentFullName,
             "studentGender" to studentGender,
@@ -670,8 +885,14 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
             "score" to score,
             "totalQuestions" to total,
             "percentage" to percentage,
+            "timerMinutes" to timerMinutes,
+            "elapsedTimeMillis" to elapsedMs,
+            "passageReadingTimeSeconds" to passageReadingSecs,
+            "readingSpeedWpm" to readingSpeedWpm,
+            "timedOut" to isTimedOut,
+            "focusLossCount" to focusLossCount,
             "answers" to submissionItems,
-            "submittedAt" to System.currentTimeMillis()
+            "submittedAt" to nowMs
         )
 
         // 1. Save to assessment_submissions with deterministic ID to prevent duplicate submissions & XP exploits
@@ -691,9 +912,14 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
                         "finalScore" to score,
                         "totalAttempts" to total,
                         "studentGender" to studentGender,
+                        "timerMinutes" to timerMinutes,
+                        "elapsedTimeMillis" to elapsedMs,
+                        "readingSpeedWpm" to readingSpeedWpm,
+                        "timedOut" to isTimedOut,
+                        "focusLossCount" to focusLossCount,
                         "xpEarned" to if (isFirstSubmission) xpEarned else 0,
                         "isPassed" to isPassed,
-                        "timestamp" to System.currentTimeMillis(),
+                        "timestamp" to nowMs,
                         "items" to submissionItems
                     )
                     db.collection("users").document(uid).collection("quiz_history").add(historyData)
@@ -708,9 +934,10 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
 
                     clearSavedSession()
                     GabAIUtils.hideGlobalLoading(this)
-                    showResultsView(score, total, percentage, submissionItems)
+                    showResultsView(score, total, percentage, submissionItems, "", elapsedMs, readingSpeedWpm, isTimedOut)
                 }
                 .addOnFailureListener { e ->
+                    isSubmitted = false
                     GabAIUtils.hideGlobalLoading(this)
                     GabAIUtils.showSnackbar(this, "Failed to submit: ${e.message}")
                 }
@@ -719,9 +946,10 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
                 .addOnSuccessListener {
                     clearSavedSession()
                     GabAIUtils.hideGlobalLoading(this)
-                    showResultsView(score, total, percentage, submissionItems)
+                    showResultsView(score, total, percentage, submissionItems, "", elapsedMs, readingSpeedWpm, isTimedOut)
                 }
                 .addOnFailureListener { e ->
+                    isSubmitted = false
                     GabAIUtils.hideGlobalLoading(this)
                     GabAIUtils.showSnackbar(this, "Failed to submit: ${e.message}")
                 }
@@ -733,11 +961,35 @@ class WeeklyAssessmentActivity : AppCompatActivity() {
         total: Int,
         percentage: Int,
         answersList: List<Map<String, Any>>,
-        teacherRemark: String = ""
+        teacherRemark: String = "",
+        elapsedTimeMs: Long = 0L,
+        wpm: Int = 0,
+        wasTimedOut: Boolean = false
     ) {
+        countDownTimer?.cancel()
+        stopReadingStopwatch()
+        findViewById<View>(R.id.chip_weekly_timer_container)?.visibility = View.GONE
         layoutPassageReading.visibility = View.GONE
         layoutRunner.visibility = View.GONE
         layoutResults.visibility = View.VISIBLE
+
+        val tvTimingSummary = findViewById<TextView>(R.id.tv_result_timing_summary)
+        val timingParts = mutableListOf<String>()
+        if (elapsedTimeMs > 0L) {
+            timingParts.add("⏱️ ${AssessmentTimerHelper.formatElapsedDuration(elapsedTimeMs)}")
+        }
+        if (wpm > 0) {
+            timingParts.add("📖 $wpm WPM")
+        }
+        if (wasTimedOut) {
+            timingParts.add("Auto-Submitted (Time's Up)")
+        }
+        if (timingParts.isNotEmpty()) {
+            tvTimingSummary?.visibility = View.VISIBLE
+            tvTimingSummary?.text = timingParts.joinToString(" • ")
+        } else {
+            tvTimingSummary?.visibility = View.GONE
+        }
 
         val cardRemark = findViewById<View>(R.id.card_teacher_remark)
         val tvRemarkBody = findViewById<TextView>(R.id.tv_teacher_remark_body)

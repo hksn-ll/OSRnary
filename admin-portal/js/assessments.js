@@ -105,14 +105,19 @@
         }
 
         const safeTitle = (a.title || 'Weekly Assessment').replace(/'/g, "\'");
+        const timerMins = Number(a.timerMinutes ?? a.durationMinutes ?? 0);
+        const timerBadge = timerMins > 0
+          ? `<span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold border border-indigo-200 font-mono">⏱ ${timerMins}m</span>`
+          : `<span class="px-2 py-0.5 rounded bg-slate-50 text-slate-500 text-[10px] font-semibold border border-slate-200">Untimed</span>`;
 
         return `
           <tr class="hover:bg-slate-50/80 transition-colors">
             <td class="p-3.5">
               <div class="font-bold text-slate-900 text-sm">${a.title || 'Weekly Assessment'}</div>
-              <div class="flex items-center gap-1.5 mt-1">
+              <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                 <span class="px-2 py-0.5 rounded-full bg-purple-100 text-[#5341CD] text-[10px] font-bold">${a.subjectName || 'Subject'}</span>
                 <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">${a.questionCount || 10} Items</span>
+                ${timerBadge}
                 ${sourceBadge}
               </div>
             </td>
