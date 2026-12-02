@@ -917,8 +917,11 @@ class OverviewActivity : AppCompatActivity() {
             "phonetics" to phonetics,
             "inSentenceRole" to inSentenceRole,
             "nextReview" to timestamp,
-            "interval" to 1,
-            "easeFactor" to 2.5
+            "interval" to 0,
+            "repetitionCount" to 0,
+            "easeFactor" to SrsScheduler.DEFAULT_EASE_FACTOR,
+            "lapses" to 0,
+            "totalReviews" to 0
         )
 
         db.collection("users").document(uid)
@@ -926,6 +929,17 @@ class OverviewActivity : AppCompatActivity() {
             .set(historyEntry)
             .addOnSuccessListener {
                 if (BuildConfig.DEBUG) android.util.Log.d("GabAI_DB", "Cloud save successful!")
+                SrsTelemetrySync.syncForUser(uid)
+                runOnUiThread {
+                    val srsPill = findViewById<TextView>(R.id.tv_srs_deck_pill)
+                    srsPill?.let { pill ->
+                        pill.text = "🧠 Added to SM-2 Deck • EF 2.50 • Ready for Day 1 Recall ⓘ"
+                        pill.visibility = View.VISIBLE
+                        pill.setOnClickListener {
+                            GabAIDialogs.showSrsExplainerDialog(this@OverviewActivity, "student")
+                        }
+                    }
+                }
             }
             .addOnFailureListener { e ->
                 if (BuildConfig.DEBUG) android.util.Log.e("GabAI_DB", "Error saving history: ", e)

@@ -33,13 +33,20 @@ class ProgressDashboardActivity : AppCompatActivity() {
             startActivity(Intent(this, QuizHistoryActivity::class.java))
         }
 
+        findViewById<View>(R.id.btn_progress_srs_info)?.let { infoBtn ->
+            GabAIUtils.addSpringPressEffect(infoBtn) {
+                GabAIDialogs.showSrsExplainerDialog(this, "student")
+            }
+        }
+
         loadXPData()
         calculateAnalytics()
 
         // Cascade entrance animation
         val cardRank = findViewById<View>(R.id.card_rank)
         val statsGrid = findViewById<View>(R.id.layout_stats_grid)
-        GabAIUtils.animateCascade(listOf(cardRank, statsGrid, cardQuizHistory), 40L)
+        val cardSrs = findViewById<View>(R.id.card_srs_retention)
+        GabAIUtils.animateCascade(listOfNotNull(cardRank, statsGrid, cardSrs, cardQuizHistory), 40L)
     }
 
     private fun loadXPData() {
@@ -61,13 +68,44 @@ class ProgressDashboardActivity : AppCompatActivity() {
 
         GabAIUtils.showGlobalLoading(this)
 
-        // 1. Calculate Words Mastered (Interval >= 4 means repeated mastery)
+        // 1. Analyze full SM-2 vocabulary deck from history
         db.collection("users").document(uid).collection("history")
-            .whereGreaterThanOrEqualTo("interval", 4)
             .get()
-            .addOnSuccessListener { masteredDocs ->
-                val masteredCount = masteredDocs.size()
-                findViewById<TextView>(R.id.tv_words_mastered).text = masteredCount.toString()
+            .addOnSuccessListener { historyDocs ->
+                val deckItems = historyDocs.documents.mapNotNull { SrsTelemetrySync.parseDeckItem(it) }
+                val summary = SrsScheduler.summarizeDeck(deckItems)
+
+                findViewById<TextView>(R.id.tv_words_mastered).text = summary.masteredWords.toString()
+                findViewById<TextView>(R.id.tv_srs_mastered_count)?.text = "${summary.masteredWords} (${summary.masteryRatePct}%)"
+                findViewById<TextView>(R.id.tv_srs_learning_count)?.text = "${summary.learningWords + summary.relearningWords}"
+                findViewById<TextView>(R.id.tv_srs_due_count)?.text = "${summary.dueWords}"
+
+                val efStr = String.format(java.util.Locale.US, "%.2f", summary.avgEaseFactor)
+                findViewById<TextView>(R.id.tv_srs_avg_ef)?.text = "EF $efStr"
+
+                val speedStr = if (summary.avgLatencyMs > 0L) {
+                    "${SrsScheduler.formatLatency(summary.avgLatencyMs)} • ${SrsScheduler.classifyFluencyTier(summary.avgLatencyMs)}"
+                } else {
+                    "Take a quiz"
+                }
+                findViewById<TextView>(R.id.tv_srs_avg_latency)?.text = speedStr
+
+                val barM = findViewById<View>(R.id.bar_srs_mastered)
+                val barL = findViewById<View>(R.id.bar_srs_learning)
+                val barD = findViewById<View>(R.id.bar_srs_due)
+                val hasData = summary.totalWords > 0
+                barM?.layoutParams = (barM?.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                    weight = if (hasData) summary.masteredWords.toFloat().coerceAtLeast(0.05f) else 1f
+                }
+                barL?.layoutParams = (barL?.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                    weight = if (hasData) (summary.learningWords + summary.relearningWords).toFloat().coerceAtLeast(0.05f) else 1f
+                }
+                barD?.layoutParams = (barD?.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                    weight = if (hasData) summary.dueWords.toFloat().coerceAtLeast(0.05f) else 1f
+                }
+
+                // Keep users/{uid} SM-2 summary synchronized
+                SrsTelemetrySync.syncForUser(uid)
 
                 // 2. Calculate Overall Quiz Accuracy
                 db.collection("users").document(uid).collection("quiz_history")

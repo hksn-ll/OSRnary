@@ -1,11 +1,11 @@
 {
-  "versionCode": 58,
-  "versionName": "0.4.44",
-  "minRequiredVersionCode": 58,
+  "versionCode": 59,
+  "versionName": "0.4.45",
+  "minRequiredVersionCode": 59,
   "forceUpdate": true,
-  "title": "Admin Portal Quiz Registry & Sync Fix (v0.4.44)",
-  "message": "Fixed the Quiz Attempt Logs registry freeze in the Web Admin Portal and synchronized student quiz history loading.",
+  "title": "SuperMemo SM-2 Spaced Repetition & Full-Stack SRS Visibility (v0.4.45)",
+  "message": "Upgraded GabAI's Spaced Repetition engine to latency-calibrated SuperMemo SM-2 and added transparent SRS analytics across Student, Teacher, and Admin views.",
   "downloadUrl": "https://github.com/hksn-ll/OSRnary/releases/latest",
-  "apkUrl": "https://github.com/hksn-ll/OSRnary/releases/download/0.4.44/GabAI-v0.4.44.apk",
-  "changelog": "🛠️ QUIZ ATTEMPT REGISTRY & SYNC FIX v0.4.44:\n• Quiz Attempt Logs Registry Fix: Restored global loadAllQuizAttempts export and unshadowed shared attempt state so the Quiz & Practice Attempts Hub loads immediately.\n• Live Sync & Scope Filtering: Synchronized late-arriving student rosters and standardized timed assessment submissions with school-scoped filtering and Firestore timestamp normalization."
+  "apkUrl": "https://github.com/hksn-ll/OSRnary/releases/download/0.4.45/GabAI-v0.4.45.apk",
+  "changelog": "🧠 SUPERMEMO SM-2 & FULL-STACK SRS VISIBILITY v0.4.45:\n• Authentic SuperMemo SM-2 Engine: Upgraded Recall Quizzes to the published SM-2 recurrence (1d → 6d → ⌈Interval × EF⌉, EF floor 1.30, 30s short-lag lapse recovery) with objective response-time quality grading (≤4s q=5, 4–10s q=4, >10s q=3, missed q=1).\n• Student SRS Transparency: Added live SM-2 Due badges on Home, instant post-answer SM-2 feedback pills & end-of-session memory schedules in Recall Quizzes, SM-2 stage filters/countdowns in Vocabulary History, Memory Retention Pipeline in Progress Dashboard, and interactive How SM-2 Works guides.\n• Teacher SM-2 Analytics: Added Class Spaced Repetition analytics cards (Mastered ≥6d, Avg EF, Recall Speed, Top 5 Challenging/Lapsed Words), per-student SM-2 roster stats + CSV columns, and word-level drilldowns in Student Profiles.\n• School & SDO Admin Portal SRS Intelligence: Fixed Firestore history read rules and user-level SRS telemetry sync; added SM-2 Vocabulary Retention Intelligence cards, How SM-2 Works methodology modal, and word-by-word learner SM-2 schedules in the 360° Learner Profile."
 }

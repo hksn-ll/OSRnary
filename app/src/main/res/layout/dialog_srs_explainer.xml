@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:overScrollMode="never"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_modern_dialog"
+        android:orientation="vertical"
+        android:padding="22dp">
+
+        <!-- Header Badge -->
+        <FrameLayout
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_btn_modern_primary">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="🧠"
+                android:textSize="24sp" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tv_srs_dialog_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/font_plus_jakarta_sans"
+            android:gravity="center"
+            android:text="How Spaced Repetition Works"
+            android:textColor="#0F172A"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_srs_dialog_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:layout_marginBottom="14dp"
+            android:fontFamily="@font/font_nunito_sans"
+            android:gravity="center"
+            android:text="SuperMemo SM-2 Algorithm • Speed-Calibrated Recall"
+            android:textColor="#5341CD"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <!-- Step 1: Progression Timeline -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_pill_translucent"
+            android:backgroundTint="#F8FAFC"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/font_plus_jakarta_sans"
+                android:letterSpacing="0.06"
+                android:text="1. EXPANDING REVIEW INTERVALS (SM-2)"
+                android:textColor="#5341CD"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:fontFamily="@font/font_nunito_sans"
+                android:lineSpacingExtra="2dp"
+                android:text="• Rep 1 (Learning): Reviewed after 1 day\n• Rep 2 (Mastered): Reviewed after 6 days\n• Rep 3+: Next gap = ⌈Previous Days × EF⌉ (e.g., 15d → 38d)\n• Missed Word: Resets to n = 0 with a 30s quick retry, then Day 1"
+                android:textColor="#334155"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Step 2: Response Speed -> Quality Grade -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_pill_translucent"
+            android:backgroundTint="#F8FAFC"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/font_plus_jakarta_sans"
+                android:letterSpacing="0.06"
+                android:text="2. SPEED CALIBRATES EASE FACTOR (EF)"
+                android:textColor="#059669"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:fontFamily="@font/font_nunito_sans"
+                android:lineSpacingExtra="2dp"
+                android:text="⚡ Correct ≤ 4.0s → q=5 (Fluent)  • EF +0.10\n✅ Correct 4–10s → q=4 (Good)   • EF stable\n🐢 Correct > 10s → q=3 (Hard)   • EF -0.14\n🔁 Incorrect     → q=1 (Lapse)  • EF drops (min 1.30)"
+                android:textColor="#334155"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Step 3: Role Tip & Research Grounding -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_pill_translucent"
+            android:backgroundTint="#EEF2FF"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:id="@+id/tv_srs_role_tip_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/font_plus_jakarta_sans"
+                android:letterSpacing="0.06"
+                android:text="WHY THIS IMPROVES READING"
+                android:textColor="#4338CA"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_srs_role_tip"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/font_nunito_sans"
+                android:lineSpacingExtra="2dp"
+                android:text="Fast, automatic word recall frees your working memory so you can focus on main ideas and inferences when reading full passages."
+                android:textColor="#1E293B"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <android.widget.Button
+            android:id="@+id/btn_srs_dialog_close"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_btn_modern_primary"
+            android:elevation="0dp"
+            android:fontFamily="@font/font_plus_jakarta_sans"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:stateListAnimator="@null"
+            android:text="Got It"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</ScrollView>

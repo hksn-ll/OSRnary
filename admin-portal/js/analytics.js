@@ -726,6 +726,16 @@
         formulaBox: "School MPS (%) = (Sum of School Student Scores / Sum of School Max Points) * 100\n\nRanking Criteria: Sorted descending by Literacy MPS, with total submission volume as secondary tie-break.\nAchievement Tiers:\n- Tier 1 Benchmark Leader: MPS >= 80% (Emerald)\n- Tier 2 Developing Cohort: 60% <= MPS < 80% (Purple)\n- Tier 3 Priority Support: MPS < 60% (Rose)",
         formulaDetail: "Displays the top-performing secondary campuses on horizontal bar gauges with tier-coded fills. Clicking 'View 25-School Matrix' provides the complete directory.",
         significance: "Celebrates high-performing campuses for best-practice sharing while giving education supervisors an objective data foundation for targeted instructional coaching."
+      },
+      srs_retention: {
+        category: "Cognitive Memory & Vocabulary Science",
+        title: "Spaced Repetition System (SuperMemo SM-2 + Latency Fluency)",
+        overview: "Measures how effectively learners lock scanned academic vocabulary into long-term memory using Woźniak's (1990) SuperMemo SM-2 algorithm paired with objective response-time fluency calibration (Mettler, Massey, & Kellman, 2016).",
+        dataSource: "Aggregated in real time from student vocabulary decks (users/{uid}/history) and synchronized learner SRS telemetry fields on users/{uid}.",
+        collections: ["users (words_mastered, srs_*)", "users/{uid}/history (interval, repetitionCount, easeFactor, lastQualityQ, lastLatencyMs)"],
+        formulaBox: "SM-2 Interval Recurrence (Woźniak, 1990):\n- I(1) = 1 day   (Repetition 1: Learning)\n- I(2) = 6 days  (Repetition 2: Mastered Horizon)\n- I(n) = ceil(I(n-1) * EF')  for n > 2\n- EF'  = max(1.30, EF + (0.1 - (5-q)*(0.08 + (5-q)*0.02))), EF_0 = 2.50\n- Lapse (q < 3): Reset n = 0, immediate 30s short-lag retry, then Day 1\n\nObjective Latency-to-Quality Mapping (Mettler et al., 2016):\n- Correct <= 4.0s  -> q = 5 (Fluent / Automatic Recall)\n- Correct 4-10s    -> q = 4 (Accurate After Brief Hesitation)\n- Correct > 10.0s  -> q = 3 (Effortful Correct Recall)\n- Incorrect        -> q = 1 (Memory Lapse)",
+        formulaDetail: "Words reaching Rep 2+ (interval >= 6 days) are classified as Mastered. Higher cohort Ease Factors (EF >= 2.50) and faster recall speeds (<= 4.0s) indicate automatic lexical retrieval.",
+        significance: "Grounds vocabulary retention in Automaticity Theory (LaBerge & Samuels, 1974) and the Lexical Quality Hypothesis (Perfetti, 2007): automating word recognition frees working memory for literal, inferential, and critical passage comprehension."
       }
     };
 
@@ -817,6 +827,7 @@
     // MULTI-CHART EXECUTIVE VISUALIZATIONS SUITE (6 DISTINCT CHART TYPES)
     // =========================================================================
     function renderExecutiveDashboardCharts(metrics, students, classes, submissions) {
+      renderSrsExecutiveAnalytics(students);
       if (typeof Chart === 'undefined') return;
 
       // -----------------------------------------------------------------------
@@ -1161,6 +1172,150 @@
         }
       });
       } // End if (isSuperAdmin) for Chart 5 & 6
+    }
+
+    function aggregateCohortSrsMetrics(students) {
+      let totalWords = 0;
+      let masteredWords = 0;
+      let learningWords = 0;
+      let dueWords = 0;
+      let activeDecks = 0;
+      let efSum = 0;
+      let efSamples = 0;
+      let latencySum = 0;
+      let latencySamples = 0;
+      let totalReviews = 0;
+
+      (students || []).forEach(s => {
+        const m = Number(s.words_mastered || s.wordsMastered || 0);
+        const tot = Number(s.srs_total_words || 0) || m;
+        const l = Number(s.srs_learning_words || 0);
+        const d = Number(s.srs_due_words || 0);
+        const ef = Number(s.srs_avg_ease_factor || 0);
+        const lat = Number(s.srs_avg_latency_ms || 0);
+        const rev = Number(s.srs_total_reviews || 0);
+
+        totalWords += tot;
+        masteredWords += m;
+        learningWords += l;
+        dueWords += d;
+        totalReviews += rev;
+        if (tot > 0) {
+          activeDecks++;
+          if (ef >= 1.3) {
+            efSum += ef;
+            efSamples++;
+          }
+        }
+        if (lat > 0) {
+          latencySum += lat;
+          latencySamples++;
+        }
+      });
+
+      const masteryRatePct = totalWords > 0 ? Math.round((masteredWords * 100) / totalWords) : 0;
+      const avgEf = efSamples > 0 ? (efSum / efSamples) : 2.50;
+      const avgLatencyMs = latencySamples > 0 ? Math.round(latencySum / latencySamples) : 0;
+      const fluencyLabel = avgLatencyMs <= 0
+        ? 'Awaiting SM-2 reviews'
+        : (avgLatencyMs <= 4000 ? 'Automatic Recall (q=5)' : (avgLatencyMs <= 10000 ? 'Developing Fluency (q=4)' : 'Effortful Recall (q=3)'));
+
+      return {
+        totalWords,
+        masteredWords,
+        learningWords,
+        dueWords,
+        activeDecks,
+        masteryRatePct,
+        avgEf,
+        avgLatencyMs,
+        totalReviews,
+        fluencyLabel
+      };
+    }
+
+    function renderSrsExecutiveAnalytics(students) {
+      const srs = aggregateCohortSrsMetrics(students);
+      const scopeLabel = document.getElementById('srsExecScopeLabel');
+      if (scopeLabel) {
+        scopeLabel.textContent = (typeof selectedJurisdiction !== 'undefined' && selectedJurisdiction && selectedJurisdiction !== 'ALL')
+          ? `School Scope (${srs.totalReviews} SM-2 reviews)`
+          : `Division-Wide Scope (${srs.totalReviews} SM-2 reviews)`;
+      }
+
+      const elTot = document.getElementById('srsExecTotalWords');
+      if (elTot) elTot.textContent = srs.totalWords.toLocaleString();
+      const elDecks = document.getElementById('srsExecActiveDecks');
+      if (elDecks) elDecks.textContent = `${srs.activeDecks} active learner deck(s)`;
+
+      const elMastered = document.getElementById('srsExecMasteredCount');
+      if (elMastered) elMastered.innerHTML = `${srs.masteredWords.toLocaleString()} <span class="text-xs font-bold">(${srs.masteryRatePct}%)</span>`;
+
+      const elEf = document.getElementById('srsExecAvgEf');
+      if (elEf) elEf.textContent = srs.avgEf.toFixed(2);
+      const elEfSub = document.getElementById('srsExecEfStatus');
+      if (elEfSub) {
+        elEfSub.textContent = srs.avgEf >= 2.50
+          ? 'Strong stability (≥ 2.50 baseline)'
+          : (srs.avgEf >= 2.00 ? 'Moderate stability (reinforcing)' : 'Low EF — targeted vocabulary review advised');
+      }
+
+      const elLat = document.getElementById('srsExecAvgLatency');
+      if (elLat) elLat.textContent = srs.avgLatencyMs > 0 ? `${(srs.avgLatencyMs / 1000).toFixed(1)}s` : '—';
+      const elFluency = document.getElementById('srsExecFluencyLabel');
+      if (elFluency) elFluency.textContent = srs.fluencyLabel;
+
+      const elDueSummary = document.getElementById('srsExecDueSummary');
+      if (elDueSummary) elDueSummary.textContent = `${srs.dueWords.toLocaleString()} words currently due`;
+
+      const sumStages = Math.max(1, srs.masteredWords + srs.learningWords + srs.dueWords);
+      const hasAny = (srs.masteredWords + srs.learningWords + srs.dueWords) > 0;
+      const pctM = hasAny ? Math.round((srs.masteredWords * 100) / sumStages) : 34;
+      const pctL = hasAny ? Math.round((srs.learningWords * 100) / sumStages) : 33;
+      const pctD = hasAny ? Math.max(0, 100 - pctM - pctL) : 33;
+
+      const bM = document.getElementById('srsExecBarMastered');
+      const bL = document.getElementById('srsExecBarLearning');
+      const bD = document.getElementById('srsExecBarDue');
+      if (bM) bM.style.width = `${pctM}%`;
+      if (bL) bL.style.width = `${pctL}%`;
+      if (bD) bD.style.width = `${pctD}%`;
+
+      const lM = document.getElementById('srsExecLegMastered');
+      const lL = document.getElementById('srsExecLegLearning');
+      const lD = document.getElementById('srsExecLegDue');
+      if (lM) lM.textContent = srs.masteredWords.toLocaleString();
+      if (lL) lL.textContent = srs.learningWords.toLocaleString();
+      if (lD) lD.textContent = srs.dueWords.toLocaleString();
+
+      getOrCreateChart('chartSrsRetentionStages', {
+        type: 'bar',
+        data: {
+          labels: ['Mastered (≥6d)', 'Learning (1d)', 'Due Now'],
+          datasets: [{
+            label: 'Vocabulary Items',
+            data: [srs.masteredWords, srs.learningWords, srs.dueWords],
+            backgroundColor: ['#10B981', '#6366F1', '#F59E0B'],
+            borderRadius: 6,
+            barThickness: 18
+          }]
+        },
+        options: {
+          ...defaultChartOptions,
+          indexAxis: 'y',
+          scales: {
+            x: {
+              beginAtZero: true,
+              grid: { color: '#F1F5F9' },
+              ticks: { precision: 0, font: { family: 'Nunito Sans', size: 10 }, color: '#64748B' }
+            },
+            y: {
+              grid: { display: false },
+              ticks: { font: { family: 'Plus Jakarta Sans', size: 10, weight: '600' }, color: '#334155' }
+            }
+          }
+        }
+      });
     }
 
 
@@ -2434,6 +2589,47 @@
 
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600">
             Complies with <strong>Gender &amp; Development (GAD)</strong> reporting guidelines for literacy performance monitoring.
+          </div>
+        `;
+      }
+
+      // 4.5 Render School Spaced Repetition (SM-2) Retention Card
+      const elSchoolSrs = document.getElementById('schoolSrsRetentionCard');
+      if (elSchoolSrs) {
+        const srs = aggregateCohortSrsMetrics(students);
+        const speedTxt = srs.avgLatencyMs > 0 ? `${(srs.avgLatencyMs / 1000).toFixed(1)}s` : '—';
+        elSchoolSrs.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-[#5341CD] border border-indigo-200">SuperMemo SM-2 + Latency</span>
+                <span class="text-xs text-slate-400">${srs.activeDecks} Active Learner Decks</span>
+              </div>
+              <h3 class="font-bold text-sm text-slate-900 font-display mt-1">School Spaced Repetition (SRS) Vocabulary Retention</h3>
+            </div>
+            <button type="button" onclick="openChartExplanationModal('srs_retention')" class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg">How SM-2 Works &rarr;</button>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div class="text-[10px] font-bold text-slate-400 uppercase">Tracked Words</div>
+              <div class="text-lg font-black text-slate-900 font-display">${srs.totalWords}</div>
+              <div class="text-[10px] text-slate-500">${srs.dueWords} due now</div>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+              <div class="text-[10px] font-bold text-emerald-700 uppercase">Mastered (&ge;6d)</div>
+              <div class="text-lg font-black text-emerald-700 font-display">${srs.masteredWords} <span class="text-xs font-bold">(${srs.masteryRatePct}%)</span></div>
+              <div class="text-[10px] text-emerald-700/80">${srs.learningWords} in learning</div>
+            </div>
+            <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80">
+              <div class="text-[10px] font-bold text-indigo-700 uppercase">Mean Ease (EF)</div>
+              <div class="text-lg font-black text-indigo-700 font-display">${srs.avgEf.toFixed(2)}</div>
+              <div class="text-[10px] text-indigo-700/80">Baseline 2.50</div>
+            </div>
+            <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
+              <div class="text-[10px] font-bold text-amber-800 uppercase">Recall Speed</div>
+              <div class="text-lg font-black text-amber-700 font-display">${speedTxt}</div>
+              <div class="text-[10px] text-amber-800/80">${escapeHtml(srs.fluencyLabel)}</div>
+            </div>
           </div>
         `;
       }

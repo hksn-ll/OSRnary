@@ -1694,4 +1694,42 @@ object GabAIDialogs {
         dialog.show()
         return dialog
     }
+
+    /**
+     * Explains GabAI's latency-calibrated SuperMemo SM-2 Spaced Repetition engine
+     * with tailored guidance for students vs. teachers.
+     */
+    fun showSrsExplainerDialog(
+        context: Context,
+        role: String = "student"
+    ): Dialog {
+        val dialog = Dialog(context)
+        val view = LayoutInflater.from(context).inflate(R.layout.dialog_srs_explainer, null)
+        dialog.setContentView(view)
+        applyModernWindowStyles(dialog)
+
+        val tvRoleTitle = view.findViewById<TextView>(R.id.tv_srs_role_tip_title)
+        val tvRoleTip = view.findViewById<TextView>(R.id.tv_srs_role_tip)
+        val btnClose = view.findViewById<Button>(R.id.btn_srs_dialog_close)
+
+        if (role.equals("teacher", ignoreCase = true)) {
+            tvRoleTitle.text = "EDUCATOR ANALYTICS GUIDE"
+            tvRoleTip.text =
+                "Words reaching Rep 2+ (≥ 6 days) are classified as Mastered. " +
+                "Watch for words with low Ease Factors (EF < 2.00), frequent lapses, or slow latency (> 10s) to identify vocabulary needing direct classroom review."
+        } else {
+            tvRoleTitle.text = "WHY THIS IMPROVES READING"
+            tvRoleTip.text =
+                "Fast, automatic word recall (≤ 4s) boosts your Ease Factor and locks vocabulary into long-term memory—freeing your mind to focus on main ideas, context clues, and inferences when reading passages."
+        }
+
+        GabAIUtils.addSpringPressEffect(btnClose) {
+            GabAIUtils.performHaptic(btnClose)
+            dialog.dismiss()
+        }
+
+        dialog.show()
+        applyDialogDimensions(dialog)
+        return dialog
+    }
 }

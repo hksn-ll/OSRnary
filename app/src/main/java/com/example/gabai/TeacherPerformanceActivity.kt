@@ -50,6 +50,11 @@ class TeacherPerformanceActivity : AppCompatActivity() {
         var totalQuizzes: Int = 0,
         var averageScore: Int = 0,
         var wordsMastered: Int = 0,
+        var srsTotalWords: Int = 0,
+        var srsDueWords: Int = 0,
+        var srsLearningWords: Int = 0,
+        var srsAvgEaseFactor: Double = SrsScheduler.DEFAULT_EASE_FACTOR,
+        var srsAvgLatencyMs: Long = 0L,
         var masteryTier: String = "Needs Support",
         var isAtRisk: Boolean = false,
         val photoUrl: String? = null,
@@ -85,6 +90,12 @@ class TeacherPerformanceActivity : AppCompatActivity() {
 
         val btnBack = findViewById<ImageButton>(R.id.btn_back)
         GabAIUtils.addSpringPressEffect(btnBack) { finish() }
+
+        findViewById<View>(R.id.btn_teacher_srs_info)?.let { infoBtn ->
+            GabAIUtils.addSpringPressEffect(infoBtn) {
+                GabAIDialogs.showSrsExplainerDialog(this, "teacher")
+            }
+        }
 
         val btnExport = findViewById<View>(R.id.btn_export_roster)
         if (btnExport != null) {
@@ -157,11 +168,19 @@ class TeacherPerformanceActivity : AppCompatActivity() {
                 }
 
                 val compiledStats = mutableListOf<StudentStats>()
+                val classAllDeckItems = mutableListOf<SrsScheduler.DeckItemMetrics>()
                 var classTotalScore = 0
                 var classTotalAttempts = 0
                 var classTotalStreak = 0
                 var classTotalQuizzes = 0
                 var classTotalWords = 0
+                var classSrsTotalWords = 0
+                var classSrsDueWords = 0
+                var classSrsLearningWords = 0
+                var classEfSum = 0.0
+                var classEfSamples = 0
+                var classLatencySum = 0L
+                var classLatencySamples = 0
 
                 for (userDoc in targetStudents) {
                     val studentId = userDoc.id
@@ -194,15 +213,42 @@ class TeacherPerformanceActivity : AppCompatActivity() {
                     val streak = userDoc.getLong("current_streak")?.toInt() ?: 0
                     stats.streak = streak
 
-                    // Fetch words mastered from OCR history (interval >= 4)
+                    // Fetch full SM-2 vocabulary deck from history (fallback gracefully to denormalized user fields)
                     val wordDocs = try {
-                        db.collection("users").document(studentId).collection("history")
-                            .whereGreaterThanOrEqualTo("interval", 4).get().await()
+                        db.collection("users").document(studentId).collection("history").get().await()
                     } catch (_: Exception) {
                         null
                     }
-                    stats.wordsMastered = wordDocs?.size() ?: 0
+                    if (wordDocs != null) {
+                        val studentItems = wordDocs.documents.mapNotNull { SrsTelemetrySync.parseDeckItem(it) }
+                        val deckSummary = SrsScheduler.summarizeDeck(studentItems)
+                        stats.wordsMastered = deckSummary.masteredWords
+                        stats.srsTotalWords = deckSummary.totalWords
+                        stats.srsDueWords = deckSummary.dueWords
+                        stats.srsLearningWords = deckSummary.learningWords + deckSummary.relearningWords
+                        stats.srsAvgEaseFactor = deckSummary.avgEaseFactor
+                        stats.srsAvgLatencyMs = deckSummary.avgLatencyMs
+                        classAllDeckItems.addAll(studentItems)
+                    } else {
+                        stats.wordsMastered = userDoc.getLong("words_mastered")?.toInt() ?: 0
+                        stats.srsTotalWords = userDoc.getLong("srs_total_words")?.toInt() ?: stats.wordsMastered
+                        stats.srsDueWords = userDoc.getLong("srs_due_words")?.toInt() ?: 0
+                        stats.srsLearningWords = userDoc.getLong("srs_learning_words")?.toInt() ?: 0
+                        stats.srsAvgEaseFactor = userDoc.getDouble("srs_avg_ease_factor") ?: SrsScheduler.DEFAULT_EASE_FACTOR
+                        stats.srsAvgLatencyMs = userDoc.getLong("srs_avg_latency_ms") ?: 0L
+                    }
                     classTotalWords += stats.wordsMastered
+                    classSrsTotalWords += stats.srsTotalWords
+                    classSrsDueWords += stats.srsDueWords
+                    classSrsLearningWords += stats.srsLearningWords
+                    if (stats.srsTotalWords > 0) {
+                        classEfSum += stats.srsAvgEaseFactor
+                        classEfSamples++
+                    }
+                    if (stats.srsAvgLatencyMs > 0L) {
+                        classLatencySum += stats.srsAvgLatencyMs
+                        classLatencySamples++
+                    }
 
                     // Determine Reading Mastery Tier
                     stats.masteryTier = when {
@@ -271,6 +317,103 @@ class TeacherPerformanceActivity : AppCompatActivity() {
                     findViewById<TextView>(R.id.tv_stat_mastery)?.text = "$masteryCount ($masteryPct%)"
                     findViewById<TextView>(R.id.tv_stat_proficient)?.text = "$proficientCount ($proficientPct%)"
                     findViewById<TextView>(R.id.tv_stat_support)?.text = "$supportCount ($supportPct%)"
+
+                    // 2.5 Populate Class SM-2 Spaced Repetition Analytics Card
+                    val classMasteryRatePct = if (classSrsTotalWords > 0) ((classTotalWords * 100.0) / classSrsTotalWords).toInt() else 0
+                    val classAvgEf = if (classEfSamples > 0) SrsScheduler.roundTwoDecimals(classEfSum / classEfSamples) else SrsScheduler.DEFAULT_EASE_FACTOR
+                    val classAvgLatencyMs = if (classLatencySamples > 0) classLatencySum / classLatencySamples else 0L
+
+                    findViewById<TextView>(R.id.tv_class_srs_mastered)?.text = "$classTotalWords ($classMasteryRatePct%)"
+                    findViewById<TextView>(R.id.tv_class_srs_avg_ef)?.text = "EF ${String.format(Locale.US, "%.2f", classAvgEf)}"
+                    findViewById<TextView>(R.id.tv_class_srs_latency)?.text = if (classAvgLatencyMs > 0L) {
+                        "${SrsScheduler.formatLatency(classAvgLatencyMs)} (${SrsScheduler.classifyFluencyTier(classAvgLatencyMs).substringBefore(" ")})"
+                    } else {
+                        "--"
+                    }
+                    findViewById<TextView>(R.id.tv_class_srs_deck_summary)?.text =
+                        "$classSrsTotalWords words tracked • $classSrsLearningWords learning • $classSrsDueWords due for review"
+
+                    val barClassM = findViewById<View>(R.id.bar_class_srs_mastered)
+                    val barClassL = findViewById<View>(R.id.bar_class_srs_learning)
+                    val barClassD = findViewById<View>(R.id.bar_class_srs_due)
+                    val hasClassSrs = classSrsTotalWords > 0
+                    barClassM?.layoutParams = (barClassM?.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                        weight = if (hasClassSrs) classTotalWords.toFloat().coerceAtLeast(0.05f) else 1f
+                    }
+                    barClassL?.layoutParams = (barClassL?.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                        weight = if (hasClassSrs) classSrsLearningWords.toFloat().coerceAtLeast(0.05f) else 1f
+                    }
+                    barClassD?.layoutParams = (barClassD?.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                        weight = if (hasClassSrs) classSrsDueWords.toFloat().coerceAtLeast(0.05f) else 1f
+                    }
+
+                    val challengingContainer = findViewById<LinearLayout>(R.id.container_class_challenging_words)
+                    if (challengingContainer != null) {
+                        challengingContainer.removeAllViews()
+                        val grouped = classAllDeckItems
+                            .groupBy { it.word.lowercase(Locale.US) }
+                            .map { (_, entries) ->
+                                val displayWord = entries.first().word
+                                val totalLapses = entries.sumOf { it.lapses }
+                                val avgEf = SrsScheduler.roundTwoDecimals(entries.map { it.easeFactor }.average())
+                                val avgLat = entries.mapNotNull { it.lastLatencyMs.takeIf { ms -> ms > 0L } }
+                                    .let { l -> if (l.isNotEmpty()) l.average().toLong() else 0L }
+                                Triple(displayWord, totalLapses, Pair(avgEf, avgLat))
+                            }
+                            .filter { it.second > 0 || it.third.first < SrsScheduler.DEFAULT_EASE_FACTOR }
+                            .sortedWith(compareByDescending<Triple<String, Int, Pair<Double, Long>>> { it.second }.thenBy { it.third.first })
+                            .take(5)
+
+                        val density = resources.displayMetrics.density
+                        if (grouped.isEmpty()) {
+                            challengingContainer.addView(TextView(this@TeacherPerformanceActivity).apply {
+                                text = if (classSrsTotalWords > 0) {
+                                    "All tracked vocabulary currently maintains stable Ease Factors (EF ≥ 2.50)."
+                                } else {
+                                    "Challenging vocabulary words will appear here once students complete Recall Quizzes."
+                                }
+                                textSize = 11.5f
+                                setTextColor(Color.parseColor("#64748B"))
+                                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+                            })
+                        } else {
+                            for ((word, lapsesCount, metricsPair) in grouped) {
+                                val (wEf, wLat) = metricsPair
+                                val rowChip = LinearLayout(this@TeacherPerformanceActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = android.view.Gravity.CENTER_VERTICAL
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        cornerRadius = 10f * density
+                                        setColor(Color.parseColor("#FFF1F2"))
+                                    }
+                                    val hp = (10 * density).toInt()
+                                    val vp = (6 * density).toInt()
+                                    setPadding(hp, vp, hp, vp)
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams.MATCH_PARENT,
+                                        LinearLayout.LayoutParams.WRAP_CONTENT
+                                    ).apply { bottomMargin = (6 * density).toInt() }
+                                }
+                                val tvW = TextView(this@TeacherPerformanceActivity).apply {
+                                    text = word
+                                    textSize = 12f
+                                    setTypeface(fontJakarta ?: typeface, Typeface.BOLD)
+                                    setTextColor(Color.parseColor("#881337"))
+                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                }
+                                val latPart = if (wLat > 0L) " • ${SrsScheduler.formatLatency(wLat)}" else ""
+                                val tvMeta = TextView(this@TeacherPerformanceActivity).apply {
+                                    text = "EF ${String.format(Locale.US, "%.2f", wEf)} • $lapsesCount lapse(s)$latPart"
+                                    textSize = 11f
+                                    setTypeface(fontJakarta ?: typeface, Typeface.BOLD)
+                                    setTextColor(Color.parseColor("#BE123C"))
+                                }
+                                rowChip.addView(tvW)
+                                rowChip.addView(tvMeta)
+                                challengingContainer.addView(rowChip)
+                            }
+                        }
+                    }
 
                     // Gender Disaggregation Analytics (Student Profile)
                     val boysList = compiledStats.filter { it.gender.startsWith("m") }
@@ -522,9 +665,15 @@ class TeacherPerformanceActivity : AppCompatActivity() {
                             badgesRow.addView(genderBadge)
                         }
 
-                        // 3. Gamification stats
+                        // 3. Gamification & SM-2 Spaced Repetition stats
+                        val efFormatted = String.format(Locale.US, "%.2f", student.srsAvgEaseFactor)
+                        val srsLine = if (student.srsTotalWords > 0) {
+                            "SM-2: ${student.wordsMastered}/${student.srsTotalWords} Mastered • ${student.srsDueWords} Due • EF $efFormatted"
+                        } else {
+                            "Lvl ${student.level} • ${student.totalQuizzes} Quizzes • ${student.wordsMastered} Words 📚 • Streak ${student.streak} 🔥"
+                        }
                         val statsText = TextView(this@TeacherPerformanceActivity).apply {
-                            text = "Lvl ${student.level} • ${student.totalQuizzes} Quizzes • ${student.wordsMastered} Words 📚 • Streak ${student.streak} 🔥"
+                            text = srsLine
                             textSize = 11f
                             setTextColor(Color.parseColor("#64748B"))
                             maxLines = 1
@@ -745,13 +894,14 @@ class TeacherPerformanceActivity : AppCompatActivity() {
 
             val csvContent = buildString {
                 append("\uFEFF") // UTF-8 BOM for Microsoft Excel compatibility
-                appendLine("Student Name,Sex/Gender,Status,Phil-IRI Tier,Quiz Accuracy (%),Words Retained,Quizzes Taken,Streak (Days),Level,Total XP")
+                appendLine("Student Name,Sex/Gender,Status,Phil-IRI Tier,Quiz Accuracy (%),SM-2 Words Mastered (>=6d),SRS Total Words,SRS Due Now,Avg Ease Factor (EF),Avg Recall Latency (ms),Quizzes Taken,Streak (Days),Level,Total XP")
                 for (s in studentsToExport) {
                     val cleanName = s.name.replace("\"", "\"\"")
                     val genderLabel = if (s.gender.startsWith("m")) "Male" else if (s.gender.startsWith("f")) "Female" else "Unspecified"
                     val cleanTier = s.masteryTier.replace("\"", "\"\"")
                     val cleanPhilIri = (s.philIriTier ?: "N/A").replace("\"", "\"\"")
-                    appendLine("\"$cleanName\",\"$genderLabel\",\"$cleanTier\",\"$cleanPhilIri\",${s.averageScore},${s.wordsMastered},${s.totalQuizzes},${s.streak},${s.level},${s.totalXp}")
+                    val efStr = String.format(Locale.US, "%.2f", s.srsAvgEaseFactor)
+                    appendLine("\"$cleanName\",\"$genderLabel\",\"$cleanTier\",\"$cleanPhilIri\",${s.averageScore},${s.wordsMastered},${s.srsTotalWords},${s.srsDueWords},$efStr,${s.srsAvgLatencyMs},${s.totalQuizzes},${s.streak},${s.level},${s.totalXp}")
                 }
             }
 

@@ -1701,57 +1701,129 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
+                        android:orientation="vertical"
                         android:padding="14dp">
 
-                        <ImageView
-                            android:layout_width="42dp"
-                            android:layout_height="42dp"
-                            android:background="@drawable/bg_bento_rose"
-                            android:padding="9dp"
-                            android:src="@drawable/ic_psychology"
-                            android:contentDescription="@null" />
-
                         <LinearLayout
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="12dp"
-                            android:layout_marginEnd="8dp"
-                            android:orientation="vertical">
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical">
+
+                            <ImageView
+                                android:layout_width="42dp"
+                                android:layout_height="42dp"
+                                android:background="@drawable/bg_bento_rose"
+                                android:padding="9dp"
+                                android:src="@drawable/ic_psychology"
+                                android:contentDescription="@null" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:layout_marginStart="12dp"
+                                android:layout_marginEnd="8dp"
+                                android:orientation="vertical">
+
+                                <LinearLayout
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="horizontal"
+                                    android:gravity="center_vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="Recall Quiz"
+                                        android:textColor="#161D1F"
+                                        android:textSize="15sp"
+                                        android:fontFamily="@font/font_plus_jakarta_sans"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_srs_due_badge"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="6dp"
+                                        android:background="@drawable/bg_pill_translucent"
+                                        android:backgroundTint="#EEF2FF"
+                                        android:paddingHorizontal="7dp"
+                                        android:paddingVertical="2dp"
+                                        android:text="SM-2 Ready"
+                                        android:textColor="#5341CD"
+                                        android:textSize="10sp"
+                                        android:fontFamily="@font/font_plus_jakarta_sans"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="1dp"
+                                    android:text="Spaced repetition quizzes timed by recall speed."
+                                    android:textColor="#64748B"
+                                    android:textSize="12sp"
+                                    android:fontFamily="@font/font_nunito_sans"
+                                    android:singleLine="true"
+                                    android:ellipsize="end" />
+                            </LinearLayout>
 
                             <TextView
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Recall Quiz"
-                                android:textColor="#161D1F"
-                                android:textSize="15sp"
+                                android:layout_height="36dp"
+                                android:background="@drawable/bg_btn_pill_purple"
+                                android:gravity="center"
+                                android:paddingHorizontal="14dp"
+                                android:text="Start Quiz"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp"
                                 android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <!-- Compact SM-2 Deck Telemetry Strip -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/bg_pill_translucent"
+                            android:backgroundTint="#F8FAFC"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp">
+
+                            <TextView
+                                android:id="@+id/tv_srs_deck_meta"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:fontFamily="@font/font_nunito_sans"
+                                android:maxLines="1"
+                                android:text="SM-2 Deck: Scan words to build your schedule"
+                                android:textColor="#475569"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/btn_how_srs_works"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="1dp"
-                                android:text="Test your memory on past contexts."
-                                android:textColor="#64748B"
-                                android:textSize="12sp"
-                                android:fontFamily="@font/font_nunito_sans"
-                                android:singleLine="true" />
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_pill_translucent"
+                                android:backgroundTint="#EDE9FE"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="3dp"
+                                android:text="How SRS Works ⓘ"
+                                android:textColor="#5341CD"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
                         </LinearLayout>
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="36dp"
-                            android:background="@drawable/bg_btn_pill_purple"
-                            android:gravity="center"
-                            android:paddingHorizontal="14dp"
-                            android:text="Start Quiz"
-                            android:textColor="#FFFFFF"
-                            android:textSize="12sp"
-                            android:fontFamily="@font/font_plus_jakarta_sans"
-                            android:textStyle="bold" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 

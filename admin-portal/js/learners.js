@@ -1651,7 +1651,23 @@
       const wordsBadgeEl = document.getElementById('historyWordsMasteredBadge');
       if (wordsBadgeEl) wordsBadgeEl.textContent = `${metrics.wordsMastered || 0} Mastered`;
       const intWordsEl = document.getElementById('historyIntervalFourWords');
-      if (intWordsEl) intWordsEl.textContent = `${metrics.wordsMastered || 0} words in long-term memory`;
+      if (intWordsEl) intWordsEl.textContent = `${metrics.wordsMastered || 0} words`;
+      const srsEfEl = document.getElementById('historySrsAvgEf');
+      if (srsEfEl) {
+        const initEf = Number(student?.srs_avg_ease_factor || 2.50);
+        srsEfEl.textContent = `EF ${initEf.toFixed(2)}`;
+      }
+      const srsLatEl = document.getElementById('historySrsAvgLatency');
+      if (srsLatEl) {
+        const initLat = Number(student?.srs_avg_latency_ms || 0);
+        srsLatEl.textContent = initLat > 0 ? `${(initLat / 1000).toFixed(1)}s` : '—';
+      }
+      const srsDeckCountEl = document.getElementById('historySrsDeckCount');
+      if (srsDeckCountEl) srsDeckCountEl.textContent = `${Number(student?.srs_total_words || metrics.wordsMastered || 0)} words tracked`;
+      const srsBodyEl = document.getElementById('historySrsScheduleBody');
+      if (srsBodyEl) {
+        srsBodyEl.innerHTML = `<tr><td colspan="6" class="px-3 py-4 text-center text-slate-400">Loading SM-2 vocabulary schedule...</td></tr>`;
+      }
 
       // 7. Tab 4: Remedial Interventions & Guidance Notes
       const statusSelect = document.getElementById('selectInterventionStatus');
@@ -1736,6 +1752,94 @@
         console.warn("Could not load subcollection quiz_history:", err);
         if (quizListEl && metrics.weeklySubs.length === 0) {
           quizListEl.innerHTML = `<div class="p-4 text-center text-slate-400">No recorded quiz attempts.</div>`;
+        }
+      }
+
+      // Async fetch users/{uid}/history subcollection for Tab 3 SM-2 Vocabulary Schedule Table
+      try {
+        const histSnap = await getDocs(collection(db, "users", uid, "history"));
+        const nowMs = Date.now();
+        const deck = histSnap.docs.map(d => {
+          const data = d.data() || {};
+          const interval = Number(data.interval || 0);
+          const rep = data.repetitionCount !== undefined
+            ? Number(data.repetitionCount)
+            : (interval >= 14 ? 3 : (interval >= 6 ? 2 : (interval >= 2 ? 1 : 0)));
+          const ef = Number(data.easeFactor || 2.50);
+          const nextReview = Number(data.nextReview || data.timestamp || 0);
+          const lastQ = Number(data.lastQualityQ || 0);
+          const lastLatency = Number(data.lastLatencyMs || 0);
+          const lapses = Number(data.lapses || 0);
+          const totalReviews = Number(data.totalReviews || rep);
+          const isMastered = rep >= 2 || interval >= 6;
+          const isDue = nextReview <= 0 || nextReview <= nowMs;
+          const stage = isMastered ? 'Mastered' : (rep >= 1 ? 'Learning' : ((lapses > 0 || totalReviews > 0) ? 'Re-learning' : 'New'));
+          return {
+            word: String(data.word || d.id || '').trim(),
+            interval,
+            rep,
+            ef,
+            nextReview,
+            lastQ,
+            lastLatency,
+            lapses,
+            isMastered,
+            isDue,
+            stage
+          };
+        }).filter(item => item.word.length > 0);
+
+        const masteredCnt = deck.filter(i => i.isMastered).length;
+        const avgEf = deck.length > 0 ? deck.reduce((acc, i) => acc + i.ef, 0) / deck.length : 2.50;
+        const latItems = deck.filter(i => i.lastLatency > 0);
+        const avgLat = latItems.length > 0 ? latItems.reduce((acc, i) => acc + i.lastLatency, 0) / latItems.length : 0;
+
+        if (wordsEl) wordsEl.textContent = `${masteredCnt} words mastered`;
+        if (wordsBadgeEl) wordsBadgeEl.textContent = `${masteredCnt} Mastered`;
+        if (intWordsEl) intWordsEl.textContent = `${masteredCnt} / ${deck.length} words`;
+        if (srsEfEl) srsEfEl.textContent = `EF ${avgEf.toFixed(2)}`;
+        if (srsLatEl) srsLatEl.textContent = avgLat > 0 ? `${(avgLat / 1000).toFixed(1)}s` : '—';
+        if (srsDeckCountEl) {
+          const dueCnt = deck.filter(i => i.isDue).length;
+          srsDeckCountEl.textContent = `${deck.length} words • ${dueCnt} due now`;
+        }
+
+        if (srsBodyEl) {
+          if (deck.length === 0) {
+            srsBodyEl.innerHTML = `<tr><td colspan="6" class="px-3 py-4 text-center text-slate-400">No OCR vocabulary words scanned by this learner yet.</td></tr>`;
+          } else {
+            deck.sort((a, b) => (b.lapses - a.lapses) || (a.ef - b.ef) || (a.nextReview - b.nextReview));
+            srsBodyEl.innerHTML = deck.slice(0, 40).map(item => {
+              const stageBadge = item.stage === 'Mastered'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : (item.stage === 'Learning'
+                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                  : (item.stage === 'Re-learning'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'));
+              const nextTxt = item.isDue
+                ? '<span class="text-amber-700 font-bold">Due now</span>'
+                : new Date(item.nextReview).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ` (${item.interval}d)`;
+              const qTxt = item.lastQ > 0
+                ? `q=${item.lastQ}${item.lastLatency > 0 ? ` • ${(item.lastLatency / 1000).toFixed(1)}s` : ''}`
+                : 'Unreviewed';
+              return `
+                <tr class="hover:bg-slate-50">
+                  <td class="px-3 py-2 font-bold text-slate-900">${escapeHtml(item.word)}</td>
+                  <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold border ${stageBadge}">${item.stage}</span></td>
+                  <td class="px-3 py-2 font-mono text-slate-700">n=${item.rep}</td>
+                  <td class="px-3 py-2 font-mono font-bold ${item.ef < 2.0 ? 'text-rose-600' : 'text-indigo-700'}">${item.ef.toFixed(2)}</td>
+                  <td class="px-3 py-2 text-slate-600">${qTxt}</td>
+                  <td class="px-3 py-2 text-right text-slate-600">${nextTxt}</td>
+                </tr>
+              `;
+            }).join('');
+          }
+        }
+      } catch (err) {
+        console.warn("Could not load subcollection history for SM-2 table:", err);
+        if (srsBodyEl) {
+          srsBodyEl.innerHTML = `<tr><td colspan="6" class="px-3 py-4 text-center text-slate-400">Aggregate SM-2 summary loaded above. Deploy updated Firestore rules to inspect word-level rows.</td></tr>`;
         }
       }
     };

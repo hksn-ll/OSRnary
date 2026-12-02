@@ -1465,19 +1465,59 @@
             </div>
           </div>
 
-          <!-- Vocabulary Mastered Card -->
+          <!-- Vocabulary Mastered & SM-2 Deck Card -->
           <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2.5">
-            <div class="font-bold text-slate-800 flex items-center justify-between">
-              <span>OCR Scanner &amp; Word Mastery</span>
-              <span id="historyWordsMasteredBadge" class="font-bold text-amber-600">0 Mastered</span>
+            <div class="font-bold text-slate-800 flex items-center justify-between gap-2">
+              <span>OCR Vocabulary &amp; SM-2 Retention</span>
+              <div class="flex items-center gap-1.5">
+                <span id="historyWordsMasteredBadge" class="font-bold text-emerald-600">0 Mastered</span>
+                <button type="button" onclick="openChartExplanationModal('srs_retention')" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-lg">How SM-2 Works</button>
+              </div>
             </div>
             <div class="text-[11px] text-slate-500 leading-relaxed">
-              Words encountered via GabAI mobile OCR camera scanner with spaced-repetition retention intervals.
+              Words scanned via GabAI OCR scheduled with SuperMemo SM-2 (1d &rarr; 6d &rarr; I&times;EF) calibrated by recall latency.
             </div>
-            <div class="p-2.5 bg-white rounded-xl border border-slate-200/60 flex items-center justify-between">
-              <span class="text-slate-500 font-medium">Memory Retention (Interval &ge; 4):</span>
-              <span id="historyIntervalFourWords" class="font-bold text-slate-800">0 words</span>
+            <div class="grid grid-cols-3 gap-2 text-[11px]">
+              <div class="p-2 bg-white rounded-xl border border-slate-200/60">
+                <div class="text-[9px] font-bold text-slate-400 uppercase">Mastered (&ge;6d)</div>
+                <div id="historyIntervalFourWords" class="font-bold text-emerald-700 mt-0.5">0 words</div>
+              </div>
+              <div class="p-2 bg-white rounded-xl border border-slate-200/60">
+                <div class="text-[9px] font-bold text-slate-400 uppercase">Avg Ease (EF)</div>
+                <div id="historySrsAvgEf" class="font-bold text-indigo-700 mt-0.5">EF 2.50</div>
+              </div>
+              <div class="p-2 bg-white rounded-xl border border-slate-200/60">
+                <div class="text-[9px] font-bold text-slate-400 uppercase">Recall Speed</div>
+                <div id="historySrsAvgLatency" class="font-bold text-amber-700 mt-0.5">—</div>
+              </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Word-by-Word SM-2 Vocabulary Schedule Table -->
+        <div class="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-800">Learner SM-2 Spaced Repetition Schedule</span>
+            <span id="historySrsDeckCount" class="text-[10px] font-bold text-slate-500">0 words tracked</span>
+          </div>
+          <div class="overflow-x-auto max-h-56 overflow-y-auto bg-white rounded-xl border border-slate-200/70">
+            <table class="w-full text-left text-[11px] min-w-[540px]">
+              <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider font-bold border-b border-slate-200 sticky top-0">
+                <tr>
+                  <th class="px-3 py-2">Vocabulary Word</th>
+                  <th class="px-3 py-2">SM-2 Stage</th>
+                  <th class="px-3 py-2">Rep (n)</th>
+                  <th class="px-3 py-2">Ease (EF)</th>
+                  <th class="px-3 py-2">Last q / Speed</th>
+                  <th class="px-3 py-2 text-right">Next Review</th>
+                </tr>
+              </thead>
+              <tbody id="historySrsScheduleBody" class="divide-y divide-slate-100 text-slate-700">
+                <tr>
+                  <td colspan="6" class="px-3 py-4 text-center text-slate-400">Loading SM-2 vocabulary schedule...</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -3161,6 +3201,74 @@
                 </div>
               </div>
             </div>
+
+            <!-- ROW 4: SPACED REPETITION SYSTEM (SM-2) VOCABULARY RETENTION INTELLIGENCE (SCHOOL & SDO ADMINS) -->
+            <div id="cardSrsExecutiveAnalytics" class="executive-chart-card space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-[#5341CD] border border-indigo-200">SuperMemo SM-2 + Latency Fluency</span>
+                    <span id="srsExecScopeLabel" class="text-[11px] text-slate-400 font-medium">Active Cohort Telemetry</span>
+                  </div>
+                  <h4 class="font-extrabold text-sm text-slate-900 font-display mt-1 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+                    <span>Spaced Repetition System (SRS) Vocabulary Retention Intelligence</span>
+                  </h4>
+                  <p class="text-xs text-slate-500">Live cohort retention stages (1d &rarr; 6d &rarr; I&times;EF), average Ease Factor (EF), and response-time automaticity across scanned vocabulary.</p>
+                </div>
+                <button type="button" onclick="openChartExplanationModal('srs_retention')" class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition shadow-2xs shrink-0 self-start sm:self-center">
+                  <span>How SM-2 Works</span>
+                  <svg class="w-3.5 h-3.5 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                </button>
+              </div>
+
+              <!-- 4-Tile SM-2 Executive Telemetry Grid -->
+              <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-0.5">
+                  <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tracked Deck Words</div>
+                  <div id="srsExecTotalWords" class="text-xl font-black text-slate-900 font-display">0</div>
+                  <div id="srsExecActiveDecks" class="text-[10px] text-slate-500 font-medium">0 active student decks</div>
+                </div>
+                <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 space-y-0.5">
+                  <div class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">SM-2 Mastered (&ge;6d)</div>
+                  <div id="srsExecMasteredCount" class="text-xl font-black text-emerald-700 font-display">0 <span class="text-xs font-bold">(0%)</span></div>
+                  <div class="text-[10px] text-emerald-700/80 font-medium">Graduated past Rep 2 (6-day horizon)</div>
+                </div>
+                <div class="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-0.5">
+                  <div class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider">Cohort Mean Ease (EF)</div>
+                  <div id="srsExecAvgEf" class="text-xl font-black text-indigo-700 font-display">2.50</div>
+                  <div id="srsExecEfStatus" class="text-[10px] text-indigo-700/80 font-medium">SM-2 baseline = 2.50 (floor 1.30)</div>
+                </div>
+                <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-0.5">
+                  <div class="text-[10px] font-bold text-amber-800 uppercase tracking-wider">Mean Recall Speed</div>
+                  <div id="srsExecAvgLatency" class="text-xl font-black text-amber-700 font-display">—</div>
+                  <div id="srsExecFluencyLabel" class="text-[10px] text-amber-800/80 font-medium">&le;4.0s = Automatic Recall (q=5)</div>
+                </div>
+              </div>
+
+              <!-- Stage Pipeline Bar & Chart -->
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-center pt-1">
+                <div class="space-y-2.5">
+                  <div class="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                    <span>Cohort Memory Retention Pipeline</span>
+                    <span id="srsExecDueSummary" class="text-amber-700">0 words currently due</span>
+                  </div>
+                  <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden flex">
+                    <div id="srsExecBarMastered" style="width: 34%" class="bg-emerald-500 h-full transition-all duration-500" title="Mastered (>=6d)"></div>
+                    <div id="srsExecBarLearning" style="width: 33%" class="bg-indigo-500 h-full transition-all duration-500" title="Learning (1d)"></div>
+                    <div id="srsExecBarDue" style="width: 33%" class="bg-amber-400 h-full transition-all duration-500" title="Due / New"></div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-600 font-medium">
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>Mastered (&ge;6d): <strong id="srsExecLegMastered" class="text-slate-900">0</strong></span>
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-500 inline-block"></span>Learning (1d): <strong id="srsExecLegLearning" class="text-slate-900">0</strong></span>
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>Due Now: <strong id="srsExecLegDue" class="text-slate-900">0</strong></span>
+                  </div>
+                </div>
+                <div class="h-36">
+                  <canvas id="chartSrsRetentionStages"></canvas>
+                </div>
+              </div>
+            </div>
           </div>
 
 
@@ -3258,6 +3366,11 @@
               <div id="schoolGenderDisaggCard" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3.5">
                 <!-- Populated by renderSchoolScorecard -->
               </div>
+            </div>
+
+            <!-- Row 2.5: School Spaced Repetition (SM-2) Vocabulary Retention Card -->
+            <div id="schoolSrsRetentionCard" class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3.5">
+              <!-- Populated by renderSchoolScorecard -->
             </div>
 
             <!-- Row 3: School Least Mastered Reading Competencies -->

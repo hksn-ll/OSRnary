@@ -229,6 +229,24 @@
                                 android:textStyle="bold" />
                         </LinearLayout>
                     </LinearLayout>
+
+                    <!-- SM-2 Spaced Repetition Capture Confirmation Pill -->
+                    <TextView
+                        android:id="@+id/tv_srs_deck_pill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="@font/font_plus_jakarta_sans"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="5dp"
+                        android:text="🧠 Added to SM-2 Deck • EF 2.50 • Due Today ⓘ"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

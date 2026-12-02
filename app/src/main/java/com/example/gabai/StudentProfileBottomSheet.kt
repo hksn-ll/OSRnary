@@ -268,15 +268,124 @@ class StudentProfileBottomSheet : BottomSheetDialogFragment() {
             }
         }
 
-        // Fetch words mastered from OCR history (interval >= 4)
+        // Fetch full SM-2 vocabulary deck from OCR history (with graceful fallback to user summary)
+        val layoutProfileSrs = view.findViewById<LinearLayout>(R.id.layout_profile_srs_card)
+        val tvProfileSrsSummary = view.findViewById<TextView>(R.id.tv_profile_srs_summary)
+        val tvProfileSrsFluency = view.findViewById<TextView>(R.id.tv_profile_srs_fluency)
+        val containerProfileSrsWords = view.findViewById<LinearLayout>(R.id.container_profile_srs_words)
+        val btnProfileSrsInfo = view.findViewById<View>(R.id.btn_profile_srs_info)
+        btnProfileSrsInfo?.setOnClickListener {
+            GabAIUtils.performHaptic(it)
+            GabAIDialogs.showSrsExplainerDialog(requireContext(), if (isTeacherView) "teacher" else "student")
+        }
+
         db.collection("users").document(studentId)
             .collection("history")
-            .whereGreaterThanOrEqualTo("interval", 4)
             .get()
-            .addOnSuccessListener { masteredDocs ->
+            .addOnSuccessListener { historyDocs ->
                 if (!isAdded) return@addOnSuccessListener
-                val count = masteredDocs.size()
-                tvWordsMastered?.text = "$count Words"
+                val deckItems = historyDocs.documents.mapNotNull { SrsTelemetrySync.parseDeckItem(it) }
+                val summary = SrsScheduler.summarizeDeck(deckItems)
+                tvWordsMastered?.text = "${summary.masteredWords} Words"
+
+                if (canViewAcademicDetails && layoutProfileSrs != null) {
+                    layoutProfileSrs.visibility = View.VISIBLE
+                    val efStr = String.format(Locale.US, "%.2f", summary.avgEaseFactor)
+                    tvProfileSrsSummary?.text =
+                        "${summary.masteredWords} Mastered (≥6d) • ${summary.learningWords + summary.relearningWords} Learning • ${summary.dueWords} Due • EF $efStr"
+                    val fluencyLabel = if (summary.avgLatencyMs > 0L) {
+                        "${SrsScheduler.formatLatency(summary.avgLatencyMs)} (${SrsScheduler.classifyFluencyTier(summary.avgLatencyMs)}) • ${summary.totalReviews} reviews"
+                    } else {
+                        "No SM-2 recall reviews logged yet"
+                    }
+                    tvProfileSrsFluency?.text = "Avg Recall Fluency: $fluencyLabel"
+
+                    containerProfileSrsWords?.removeAllViews()
+                    val density = resources.displayMetrics.density
+                    val wordsToShow = if (summary.challengingWords.isNotEmpty()) {
+                        summary.challengingWords
+                    } else {
+                        deckItems.sortedBy { it.nextReviewMs }.take(5)
+                    }
+                    if (wordsToShow.isEmpty()) {
+                        containerProfileSrsWords?.addView(TextView(requireContext()).apply {
+                            text = "No vocabulary words scanned into SM-2 deck yet."
+                            textSize = 11.5f
+                            setTextColor(Color.parseColor("#64748B"))
+                        })
+                    } else {
+                        val headerText = if (summary.challengingWords.isNotEmpty()) {
+                            "Words Needing Reinforcement (Lowest EF / Lapses):"
+                        } else {
+                            "Active SM-2 Vocabulary Schedule:"
+                        }
+                        containerProfileSrsWords?.addView(TextView(requireContext()).apply {
+                            text = headerText
+                            textSize = 10.5f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor(if (summary.challengingWords.isNotEmpty()) "#BE123C" else "#4338CA"))
+                            setPadding(0, 0, 0, (4 * density).toInt())
+                        })
+                        val now = System.currentTimeMillis()
+                        for (w in wordsToShow) {
+                            val wRow = LinearLayout(requireContext()).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 8f * density
+                                    setColor(Color.WHITE)
+                                }
+                                val hp = (8 * density).toInt()
+                                val vp = (5 * density).toInt()
+                                setPadding(hp, vp, hp, vp)
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (4 * density).toInt() }
+                            }
+                            val tvW = TextView(requireContext()).apply {
+                                text = w.word
+                                textSize = 12f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(Color.parseColor("#0F172A"))
+                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            }
+                            val wEf = String.format(Locale.US, "%.2f", w.easeFactor)
+                            val dueStr = SrsScheduler.formatNextReviewCountdown(w.nextReviewMs, now)
+                            val tvDetail = TextView(requireContext()).apply {
+                                text = "n=${w.repetitionCount} • EF $wEf • $dueStr"
+                                textSize = 10.5f
+                                setTextColor(Color.parseColor(if (w.lapses > 0) "#BE123C" else "#475569"))
+                            }
+                            wRow.addView(tvW)
+                            wRow.addView(tvDetail)
+                            containerProfileSrsWords?.addView(wRow)
+                        }
+                    }
+                }
+            }
+            .addOnFailureListener {
+                if (!isAdded) return@addOnFailureListener
+                // Fallback to denormalized SRS fields on users/{studentId}
+                db.collection("users").document(studentId).get().addOnSuccessListener { uDoc ->
+                    if (!isAdded) return@addOnSuccessListener
+                    val mastered = uDoc.getLong("words_mastered")?.toInt() ?: 0
+                    val due = uDoc.getLong("srs_due_words")?.toInt() ?: 0
+                    val learning = uDoc.getLong("srs_learning_words")?.toInt() ?: 0
+                    val avgEf = uDoc.getDouble("srs_avg_ease_factor") ?: SrsScheduler.DEFAULT_EASE_FACTOR
+                    val avgLat = uDoc.getLong("srs_avg_latency_ms") ?: 0L
+                    tvWordsMastered?.text = "$mastered Words"
+                    if (canViewAcademicDetails && layoutProfileSrs != null) {
+                        layoutProfileSrs.visibility = View.VISIBLE
+                        val efStr = String.format(Locale.US, "%.2f", avgEf)
+                        tvProfileSrsSummary?.text = "$mastered Mastered (≥6d) • $learning Learning • $due Due • EF $efStr"
+                        tvProfileSrsFluency?.text = if (avgLat > 0L) {
+                            "Avg Recall Fluency: ${SrsScheduler.formatLatency(avgLat)} (${SrsScheduler.classifyFluencyTier(avgLat)})"
+                        } else {
+                            "Avg Recall Fluency: --"
+                        }
+                    }
+                }
             }
 
         // Fetch student's peak combo streak and accuracy from quiz history

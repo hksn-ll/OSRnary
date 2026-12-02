@@ -1236,6 +1236,65 @@
                         android:text="This word conveys nuance and fits the grammatical structure of the sentence."
                         android:textColor="#334155"
                         android:textSize="14sp" />
+
+                    <!-- Live SM-2 Spaced Repetition Telemetry Pill -->
+                    <LinearLayout
+                        android:id="@+id/layout_srs_feedback"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:backgroundTint="#EEF2FF"
+                        android:orientation="vertical"
+                        android:padding="12dp"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tv_srs_feedback_header"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:letterSpacing="0.06"
+                                android:text="🧠 SPACED REPETITION (SM-2)"
+                                android:textColor="#4338CA"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btn_srs_feedback_info"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:paddingHorizontal="6dp"
+                                android:paddingVertical="2dp"
+                                android:text="How it works ⓘ"
+                                android:textColor="#5341CD"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_srs_feedback_detail"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="@font/font_plus_jakarta_sans"
+                            android:lineSpacingExtra="2dp"
+                            android:text="⚡ 2.4s → q=5 (Fluent) • EF 2.50 → 2.60 • Next: in 6 days (n=2)"
+                            android:textColor="#1E293B"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -1276,116 +1335,173 @@
         android:visibility="gone"
         tools:visibility="gone">
 
-        <com.google.android.material.card.MaterialCardView
-            style="@style/Widget.Material3.CardView.Filled"
+        <ScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardCornerRadius="24dp"
-            app:cardElevation="4dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#EDF2F7"
-            app:cardBackgroundColor="#FFFFFF"
-            app:contentPadding="0dp">
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
-            <LinearLayout
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:padding="26dp">
-
-                <TextView
-                    android:id="@+id/tv_result_emoji"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🏆"
-                    android:textSize="50sp"
-                    android:layout_marginBottom="8dp" />
-
-                <TextView
-                    android:id="@+id/tv_result_title"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Quiz Complete!"
-                    android:textSize="22sp"
-                    android:fontFamily="@font/font_plus_jakarta_sans"
-                    android:textStyle="bold"
-                    android:textColor="#161D1F" />
-
-                <TextView
-                    android:id="@+id/final_score_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Score: 5 / 5"
-                    android:textSize="16sp"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center"
-                    android:fontFamily="@font/font_plus_jakarta_sans"
-                    android:textColor="#6C5CE7"
-                    android:textStyle="bold" />
+                app:cardCornerRadius="24dp"
+                app:cardElevation="4dp"
+                app:strokeWidth="1dp"
+                app:strokeColor="#EDF2F7"
+                app:cardBackgroundColor="#FFFFFF"
+                app:contentPadding="0dp">
 
                 <LinearLayout
-                    android:id="@+id/layout_xp_summary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_pill_translucent"
-                    android:backgroundTint="#F8FAFC"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:padding="24dp">
 
                     <TextView
-                        android:id="@+id/tv_xp_total"
+                        android:id="@+id/tv_result_emoji"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="center"
+                        android:text="🏆"
+                        android:textSize="48sp"
+                        android:layout_marginBottom="8dp" />
+
+                    <TextView
+                        android:id="@+id/tv_result_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Quiz Complete!"
+                        android:textSize="22sp"
                         android:fontFamily="@font/font_plus_jakarta_sans"
-                        android:text="+65 XP Earned!"
-                        android:textColor="#059669"
+                        android:textStyle="bold"
+                        android:textColor="#161D1F" />
+
+                    <TextView
+                        android:id="@+id/final_score_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Score: 5 / 5"
                         android:textSize="16sp"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:fontFamily="@font/font_plus_jakarta_sans"
+                        android:textColor="#6C5CE7"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tv_xp_details"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:id="@+id/layout_xp_summary"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="center"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="@font/font_nunito_sans"
-                        android:text="Base: +50 XP • Combo Bonus: +15 XP"
-                        android:textColor="#64748B"
-                        android:textSize="12sp" />
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:backgroundTint="#F8FAFC"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:id="@+id/tv_xp_total"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:fontFamily="@font/font_plus_jakarta_sans"
+                            android:text="+65 XP Earned!"
+                            android:textColor="#059669"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_xp_details"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="@font/font_nunito_sans"
+                            android:text="Base: +50 XP • Combo Bonus: +15 XP"
+                            android:textColor="#64748B"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <!-- Updated SM-2 Memory Schedule Summary -->
+                    <LinearLayout
+                        android:id="@+id/layout_srs_session_summary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_pill_translucent"
+                        android:backgroundTint="#F8FAFC"
+                        android:orientation="vertical"
+                        android:padding="14dp"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:layout_marginBottom="8dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:letterSpacing="0.06"
+                                android:text="🧠 UPDATED SM-2 SCHEDULE"
+                                android:textColor="#5341CD"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btn_srs_summary_info"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:fontFamily="@font/font_plus_jakarta_sans"
+                                android:text="How SM-2 works ⓘ"
+                                android:textColor="#5341CD"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/container_srs_session_items"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_restart"
+                        style="@style/Widget.Material3.Button"
+                        android:layout_width="match_parent"
+                        android:layout_height="54dp"
+                        android:text="Practice Again"
+                        app:cornerRadius="16dp"
+                        android:backgroundTint="#6C5CE7"
+                        android:textColor="#FFFFFF"
+                        android:fontFamily="@font/font_plus_jakarta_sans"
+                        android:textStyle="bold"
+                        android:textSize="15sp"
+                        android:layout_marginTop="20dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_quiz_history"
+                        style="@style/Widget.Material3.Button"
+                        android:layout_width="match_parent"
+                        android:layout_height="54dp"
+                        android:text="View Quiz History"
+                        app:cornerRadius="16dp"
+                        android:backgroundTint="#5341CD"
+                        android:textColor="#FFFFFF"
+                        android:fontFamily="@font/font_plus_jakarta_sans"
+                        android:textStyle="bold"
+                        android:textSize="15sp"
+                        android:layout_marginTop="10dp" />
                 </LinearLayout>
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_restart"
-                    style="@style/Widget.Material3.Button"
-                    android:layout_width="match_parent"
-                    android:layout_height="54dp"
-                    android:text="Practice Again"
-                    app:cornerRadius="16dp"
-                    android:backgroundTint="#6C5CE7"
-                    android:textColor="#FFFFFF"
-                    android:fontFamily="@font/font_plus_jakarta_sans"
-                    android:textStyle="bold"
-                    android:textSize="15sp"
-                    android:layout_marginTop="22dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_quiz_history"
-                    style="@style/Widget.Material3.Button"
-                    android:layout_width="match_parent"
-                    android:layout_height="54dp"
-                    android:text="View Quiz History"
-                    app:cornerRadius="16dp"
-                    android:backgroundTint="#5341CD"
-                    android:textColor="#FFFFFF"
-                    android:fontFamily="@font/font_plus_jakarta_sans"
-                    android:textStyle="bold"
-                    android:textSize="15sp"
-                    android:layout_marginTop="10dp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+            </com.google.android.material.card.MaterialCardView>
+        </ScrollView>
     </LinearLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

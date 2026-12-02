@@ -1,6 +1,8 @@
 package com.example.gabai
 
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
@@ -28,9 +30,11 @@ import java.util.Locale
 
 class HistoryActivity : AppCompatActivity() {
 
-    private val pageSize: Long = 10L
+    private val pageSize: Long = 20L
     private val historyItems = mutableListOf<HistoryItem>()
+    private val filteredItems = mutableListOf<HistoryItem>()
     private val favWordSet = mutableSetOf<String>()
+    private var activeSrsFilter: String = "ALL"
     private var lastVisibleSnapshot: DocumentSnapshot? = null
     private var isLoading = false
     private var hasMorePages = true
@@ -43,6 +47,10 @@ class HistoryActivity : AppCompatActivity() {
     private lateinit var rvHistory: RecyclerView
     private lateinit var loadingContainer: View
     private lateinit var emptyContainer: ViewGroup
+    private lateinit var chipAll: TextView
+    private lateinit var chipDue: TextView
+    private lateinit var chipLearning: TextView
+    private lateinit var chipMastered: TextView
 
     data class HistoryItem(
         val docId: String,
@@ -53,6 +61,14 @@ class HistoryActivity : AppCompatActivity() {
         val phonetics: String,
         val inSentenceRole: String,
         val timestamp: Long,
+        val intervalDays: Int,
+        val repetitionCount: Int,
+        val easeFactor: Double,
+        val nextReviewMs: Long,
+        val lastLatencyMs: Long,
+        val lastQualityQ: Int,
+        val totalReviews: Int,
+        val lapses: Int,
         val rawData: Map<String, Any>?
     )
 
@@ -86,6 +102,20 @@ class HistoryActivity : AppCompatActivity() {
         rvHistory = findViewById(R.id.rv_history)
         loadingContainer = findViewById(R.id.history_loading_container)
         emptyContainer = findViewById(R.id.history_empty_container)
+        chipAll = findViewById(R.id.chip_srs_all)
+        chipDue = findViewById(R.id.chip_srs_due)
+        chipLearning = findViewById(R.id.chip_srs_learning)
+        chipMastered = findViewById(R.id.chip_srs_mastered)
+
+        findViewById<View>(R.id.btn_history_srs_info)?.setOnClickListener {
+            GabAIUtils.performHaptic(it, HapticFeedbackConstants.CLOCK_TICK)
+            GabAIDialogs.showSrsExplainerDialog(this, "student")
+        }
+
+        chipAll.setOnClickListener { selectSrsFilter("ALL") }
+        chipDue.setOnClickListener { selectSrsFilter("DUE") }
+        chipLearning.setOnClickListener { selectSrsFilter("LEARNING") }
+        chipMastered.setOnClickListener { selectSrsFilter("MASTERED") }
 
         // Setup RecyclerView
         val layoutManager = LinearLayoutManager(this)
@@ -166,9 +196,7 @@ class HistoryActivity : AppCompatActivity() {
                 lastVisibleSnapshot = historyDocs.documents.lastOrNull()
                 hasMorePages = historyDocs.size() >= pageSize
 
-                rvHistory.visibility = View.VISIBLE
-                emptyContainer.visibility = View.GONE
-                adapter.notifyDataSetChanged()
+                applySrsFilter()
             }
             .addOnFailureListener { e ->
                 isLoading = false
@@ -199,7 +227,6 @@ class HistoryActivity : AppCompatActivity() {
                     return@addOnSuccessListener
                 }
 
-                val startPos = historyItems.size
                 for (doc in docs) {
                     historyItems.add(parseHistoryItem(doc))
                 }
@@ -207,7 +234,7 @@ class HistoryActivity : AppCompatActivity() {
                 lastVisibleSnapshot = docs.documents.lastOrNull()
                 hasMorePages = docs.size() >= pageSize
 
-                adapter.notifyItemRangeInserted(startPos, docs.size())
+                applySrsFilter()
             }
             .addOnFailureListener {
                 isLoading = false
@@ -216,7 +243,55 @@ class HistoryActivity : AppCompatActivity() {
             }
     }
 
+    private fun selectSrsFilter(filter: String) {
+        activeSrsFilter = filter
+        val chips = listOf(
+            "ALL" to chipAll,
+            "DUE" to chipDue,
+            "LEARNING" to chipLearning,
+            "MASTERED" to chipMastered
+        )
+        for ((key, chip) in chips) {
+            val active = (key == filter)
+            chip.backgroundTintList = ColorStateList.valueOf(
+                Color.parseColor(if (active) "#5341CD" else "#F1F5F9")
+            )
+            chip.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#475569"))
+        }
+        applySrsFilter()
+    }
+
+    private fun applySrsFilter() {
+        val now = System.currentTimeMillis()
+        filteredItems.clear()
+        val matched = historyItems.filter { item ->
+            val stage = SrsScheduler.classifyStage(
+                item.repetitionCount,
+                item.intervalDays,
+                item.totalReviews,
+                item.lapses
+            )
+            when (activeSrsFilter) {
+                "DUE" -> SrsScheduler.isDue(item.nextReviewMs, now)
+                "LEARNING" -> stage == SrsScheduler.SrsStage.LEARNING || stage == SrsScheduler.SrsStage.RELEARNING || stage == SrsScheduler.SrsStage.NEW
+                "MASTERED" -> stage == SrsScheduler.SrsStage.MASTERED
+                else -> true
+            }
+        }
+        filteredItems.addAll(matched)
+        if (filteredItems.isEmpty()) {
+            showEmptyState(isFilteredEmpty = historyItems.isNotEmpty())
+        } else {
+            rvHistory.visibility = View.VISIBLE
+            emptyContainer.visibility = View.GONE
+            adapter.notifyDataSetChanged()
+        }
+    }
+
     private fun parseHistoryItem(doc: DocumentSnapshot): HistoryItem {
+        val interval = doc.getLong("interval")?.toInt() ?: 0
+        val rep = SrsScheduler.inferRepetition(doc.getLong("repetitionCount")?.toInt(), interval)
+        val ts = doc.getLong("timestamp") ?: 0L
         return HistoryItem(
             docId = doc.id,
             word = doc.getString("word") ?: "",
@@ -225,19 +300,32 @@ class HistoryActivity : AppCompatActivity() {
             partOfSpeech = doc.getString("partOfSpeech") ?: "",
             phonetics = doc.getString("phonetics") ?: "",
             inSentenceRole = doc.getString("inSentenceRole") ?: "",
-            timestamp = doc.getLong("timestamp") ?: 0L,
+            timestamp = ts,
+            intervalDays = interval,
+            repetitionCount = rep,
+            easeFactor = doc.getDouble("easeFactor") ?: SrsScheduler.DEFAULT_EASE_FACTOR,
+            nextReviewMs = doc.getLong("nextReview") ?: ts,
+            lastLatencyMs = doc.getLong("lastLatencyMs") ?: 0L,
+            lastQualityQ = doc.getLong("lastQualityQ")?.toInt() ?: 0,
+            totalReviews = doc.getLong("totalReviews")?.toInt() ?: rep,
+            lapses = doc.getLong("lapses")?.toInt() ?: 0,
             rawData = doc.data
         )
     }
 
-    private fun showEmptyState() {
+    private fun showEmptyState(isFilteredEmpty: Boolean = false) {
         rvHistory.visibility = View.GONE
         emptyContainer.removeAllViews()
         val emptyView = layoutInflater.inflate(R.layout.view_empty_state, emptyContainer, false)
         emptyView.findViewById<ImageView>(R.id.iv_empty_icon).setImageResource(R.drawable.ic_insights)
-        emptyView.findViewById<TextView>(R.id.tv_empty_title).text = "No Reading History Yet"
+        emptyView.findViewById<TextView>(R.id.tv_empty_title).text =
+            if (isFilteredEmpty) "No Words in This SRS Stage" else "No Reading History Yet"
         emptyView.findViewById<TextView>(R.id.tv_empty_subtitle).text =
-            "Words and sentences you scan and explore with GabAI will appear here for spaced repetition."
+            if (isFilteredEmpty) {
+                "Complete Recall Quizzes or tap \"All\" to view your full SM-2 vocabulary schedule."
+            } else {
+                "Words and sentences you scan and explore with GabAI will appear here for spaced repetition."
+            }
         emptyContainer.addView(emptyView)
         emptyContainer.visibility = View.VISIBLE
     }
@@ -267,11 +355,11 @@ class HistoryActivity : AppCompatActivity() {
         private val viewTypeLoading = 1
 
         override fun getItemViewType(position: Int): Int {
-            return if (hasMorePages && position == historyItems.size) viewTypeLoading else viewTypeItem
+            return if (activeSrsFilter == "ALL" && hasMorePages && position == filteredItems.size) viewTypeLoading else viewTypeItem
         }
 
         override fun getItemCount(): Int {
-            return if (hasMorePages && historyItems.isNotEmpty()) historyItems.size + 1 else historyItems.size
+            return if (activeSrsFilter == "ALL" && hasMorePages && filteredItems.isNotEmpty()) filteredItems.size + 1 else filteredItems.size
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -285,8 +373,8 @@ class HistoryActivity : AppCompatActivity() {
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            if (holder is ItemViewHolder) {
-                holder.bind(historyItems[position])
+            if (holder is ItemViewHolder && position in filteredItems.indices) {
+                holder.bind(filteredItems[position])
             }
         }
 
@@ -300,6 +388,9 @@ class HistoryActivity : AppCompatActivity() {
             private val tvSnippet: TextView = itemView.findViewById(R.id.history_snippet)
             private val roleContainer: View = itemView.findViewById(R.id.history_role_container)
             private val tvRole: TextView = itemView.findViewById(R.id.history_in_sentence_role)
+            private val tvSrsStage: TextView = itemView.findViewById(R.id.history_srs_stage_badge)
+            private val tvSrsNext: TextView = itemView.findViewById(R.id.history_srs_next_review)
+            private val tvSrsMetrics: TextView = itemView.findViewById(R.id.history_srs_metrics)
             private val btnFav: ImageButton = itemView.findViewById(R.id.btn_add_to_fav)
             private val btnRemove: ImageButton = itemView.findViewById(R.id.btn_remove_history)
             private val cardLoading: GabAiLoadingView = itemView.findViewById(R.id.history_card_loading)
@@ -341,6 +432,35 @@ class HistoryActivity : AppCompatActivity() {
                 } else {
                     roleContainer.visibility = View.GONE
                 }
+
+                // Bind SM-2 Spaced Repetition Status Footer
+                val now = System.currentTimeMillis()
+                val stage = SrsScheduler.classifyStage(
+                    item.repetitionCount,
+                    item.intervalDays,
+                    item.totalReviews,
+                    item.lapses
+                )
+                val isWordDue = SrsScheduler.isDue(item.nextReviewMs, now)
+                tvSrsStage.text = when (stage) {
+                    SrsScheduler.SrsStage.MASTERED -> "🟢 Mastered (${item.intervalDays}d)"
+                    SrsScheduler.SrsStage.LEARNING -> "🔵 Learning (${item.intervalDays}d)"
+                    SrsScheduler.SrsStage.RELEARNING -> "🔴 Re-learning"
+                    SrsScheduler.SrsStage.NEW -> "⚪ New"
+                }
+                tvSrsStage.backgroundTintList = ColorStateList.valueOf(Color.parseColor(stage.badgeHexBg))
+                tvSrsStage.setTextColor(Color.parseColor(stage.badgeHexText))
+
+                val countdown = SrsScheduler.formatNextReviewCountdown(item.nextReviewMs, now)
+                tvSrsNext.text = if (isWordDue) "🔔 Due now" else "📅 $countdown"
+                tvSrsNext.backgroundTintList = ColorStateList.valueOf(
+                    Color.parseColor(if (isWordDue) "#FEF3C7" else "#F8FAFC")
+                )
+                tvSrsNext.setTextColor(Color.parseColor(if (isWordDue) "#B45309" else "#475569"))
+
+                val efStr = String.format(Locale.US, "%.2f", item.easeFactor)
+                val speedPart = if (item.lastLatencyMs > 0L) " • ${SrsScheduler.formatLatency(item.lastLatencyMs)}" else ""
+                tvSrsMetrics.text = "n=${item.repetitionCount} • EF $efStr$speedPart"
 
                 // Star Button: Toggle Favorite Status directly
                 val isFav = favWordSet.contains(item.word)
@@ -417,32 +537,34 @@ class HistoryActivity : AppCompatActivity() {
                     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@setOnClickListener
                     val db = FirebaseFirestore.getInstance()
                     val pos = adapterPosition
-                    if (pos < 0 || pos >= historyItems.size) return@setOnClickListener
+                    if (pos < 0 || pos >= filteredItems.size) return@setOnClickListener
 
-                    val removedItem = historyItems[pos]
-                    historyItems.removeAt(pos)
+                    val removedItem = filteredItems[pos]
+                    filteredItems.removeAt(pos)
+                    historyItems.removeAll { it.docId == removedItem.docId }
                     notifyItemRemoved(pos)
-                    notifyItemRangeChanged(pos, historyItems.size - pos)
+                    notifyItemRangeChanged(pos, filteredItems.size - pos)
 
                     val docRef = db.collection("users").document(uid).collection("history").document(removedItem.docId)
                     docRef.delete().addOnSuccessListener {
+                        SrsTelemetrySync.syncForUser(uid)
                         GabAIUtils.showUndoSnackbar(rvHistory, "Removed \"${removedItem.word}\" from history", "Undo") {
                             if (removedItem.rawData != null) {
                                 docRef.set(removedItem.rawData).addOnSuccessListener {
+                                    SrsTelemetrySync.syncForUser(uid)
                                     loadInitialData()
                                     GabAIUtils.showSnackbar(this@HistoryActivity, "Restored \"${removedItem.word}\"")
                                 }
                             }
                         }
                     }.addOnFailureListener { e ->
-                        historyItems.add(pos, removedItem)
-                        notifyItemInserted(pos)
-                        notifyItemRangeChanged(pos, historyItems.size - pos)
+                        historyItems.add(removedItem)
+                        applySrsFilter()
                         GabAIUtils.showSnackbar(this@HistoryActivity, "Failed to remove item: ${e.message}")
                     }
 
-                    if (historyItems.isEmpty()) {
-                        showEmptyState()
+                    if (filteredItems.isEmpty()) {
+                        showEmptyState(isFilteredEmpty = historyItems.isNotEmpty())
                     }
                 }
             }

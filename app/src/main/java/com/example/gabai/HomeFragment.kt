@@ -154,6 +154,11 @@ class HomeFragment : Fragment() {
             }
         }
         GabAIUtils.addSpringPressEffect(binding.btnStartQuiz) { startActivity(Intent(requireContext(), QuizActivity::class.java)) }
+        binding.root.findViewById<View>(R.id.btn_how_srs_works)?.let { srsInfoBtn ->
+            GabAIUtils.addSpringPressEffect(srsInfoBtn) {
+                GabAIDialogs.showSrsExplainerDialog(requireContext(), "student")
+            }
+        }
         GabAIUtils.addSpringPressEffect(binding.btnFavs) { startActivity(Intent(requireContext(), FavoritesActivity::class.java)) }
         GabAIUtils.addSpringPressEffect(binding.btnHistory) { startActivity(Intent(requireContext(), HistoryActivity::class.java)) }
 
@@ -191,6 +196,41 @@ class HomeFragment : Fragment() {
             val currentXP = snapshot.getLong("current_xp")?.toInt() ?: 0
             val currentStreak = snapshot.getLong("current_streak")?.toInt() ?: 0
             val maxXP = com.example.gabai.XPManager.getMaxXPForLevel(currentLevel)
+
+            // Update live SM-2 Spaced Repetition Deck indicators on Recall Quiz card
+            val srsTotalObj = snapshot.getLong("srs_total_words")
+            if (srsTotalObj == null) {
+                // Self-heal aggregate SM-2 telemetry for existing accounts on first open
+                SrsTelemetrySync.syncForUser(uid)
+            } else {
+                val srsTotal = srsTotalObj.toInt()
+                val srsDue = snapshot.getLong("srs_due_words")?.toInt() ?: 0
+                val srsMastered = snapshot.getLong("words_mastered")?.toInt() ?: 0
+                val srsAvgEf = snapshot.getDouble("srs_avg_ease_factor") ?: SrsScheduler.DEFAULT_EASE_FACTOR
+
+                val tvDueBadge = binding.root.findViewById<TextView>(R.id.tv_srs_due_badge)
+                val tvDeckMeta = binding.root.findViewById<TextView>(R.id.tv_srs_deck_meta)
+                if (srsDue > 0) {
+                    tvDueBadge?.text = "🔔 $srsDue Due"
+                    tvDueBadge?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#FEF3C7"))
+                    tvDueBadge?.setTextColor(android.graphics.Color.parseColor("#B45309"))
+                } else if (srsTotal > 0) {
+                    tvDueBadge?.text = "✅ Caught Up"
+                    tvDueBadge?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#D1FAE5"))
+                    tvDueBadge?.setTextColor(android.graphics.Color.parseColor("#047857"))
+                } else {
+                    tvDueBadge?.text = "SM-2 Ready"
+                    tvDueBadge?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#EEF2FF"))
+                    tvDueBadge?.setTextColor(android.graphics.Color.parseColor("#5341CD"))
+                }
+
+                tvDeckMeta?.text = if (srsTotal > 0) {
+                    val efStr = String.format(java.util.Locale.US, "%.2f", srsAvgEf)
+                    "SM-2: $srsTotal words • $srsMastered mastered • Avg EF $efStr"
+                } else {
+                    "SM-2 Deck: Scan words to build your 1d → 6d schedule"
+                }
+            }
 
             // Onboarding gamification checks
             val rawIsOnboarded = snapshot.getBoolean("is_onboarded") ?: false

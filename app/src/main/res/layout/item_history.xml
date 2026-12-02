@@ -187,5 +187,67 @@
                 android:focusable="false"
                 tools:text="Functions as the direct object in the clause" />
         </LinearLayout>
+
+        <!-- SM-2 Spaced Repetition Status Footer -->
+        <LinearLayout
+            android:id="@+id/history_srs_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:clickable="false"
+            android:focusable="false">
+
+            <TextView
+                android:id="@+id/history_srs_stage_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_translucent"
+                android:backgroundTint="#EEF2FF"
+                android:clickable="false"
+                android:focusable="false"
+                android:fontFamily="@font/font_plus_jakarta_sans"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="Learning"
+                android:textColor="#4338CA"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/history_srs_next_review"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_pill_translucent"
+                android:backgroundTint="#F8FAFC"
+                android:clickable="false"
+                android:focusable="false"
+                android:fontFamily="@font/font_plus_jakarta_sans"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="Due now"
+                android:textColor="#475569"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/history_srs_metrics"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:clickable="false"
+                android:ellipsize="end"
+                android:focusable="false"
+                android:fontFamily="@font/font_nunito_sans"
+                android:gravity="end"
+                android:maxLines="1"
+                android:textColor="#64748B"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                tools:text="n=2 • EF 2.60 • 2.4s" />
+        </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

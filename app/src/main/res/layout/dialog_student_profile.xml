@@ -409,6 +409,77 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- SM-2 Spaced Repetition Breakdown (Visible to Teachers & Self) -->
+        <LinearLayout
+            android:id="@+id/layout_profile_srs_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_pill_translucent"
+            android:backgroundTint="#F8FAFC"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginBottom="8dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/font_plus_jakarta_sans"
+                    android:letterSpacing="0.05"
+                    android:text="🧠 SM-2 VOCABULARY RETENTION"
+                    android:textColor="#5341CD"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btn_profile_srs_info"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="@font/font_plus_jakarta_sans"
+                    android:text="How SM-2 works ⓘ"
+                    android:textColor="#5341CD"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_profile_srs_summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/font_plus_jakarta_sans"
+                android:text="0 Mastered • 0 Learning • 0 Due • EF 2.50"
+                android:textColor="#0F172A"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_profile_srs_fluency"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="8dp"
+                android:fontFamily="@font/font_nunito_sans"
+                android:text="Avg Recall Fluency: --"
+                android:textColor="#64748B"
+                android:textSize="11.5sp" />
+
+            <LinearLayout
+                android:id="@+id/container_profile_srs_words"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+
         <!-- Achievement Showcase Section -->
         <TextView
             android:layout_width="wrap_content"

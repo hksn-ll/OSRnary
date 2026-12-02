@@ -47,7 +47,11 @@ class QuizActivity : AppCompatActivity() {
     // --- Data Model for Pre-Generated Questions ---
     data class QuizQuestionItem(
         val docId: String = "",
-        val interval: Int = 1,
+        val interval: Int = 0,
+        val repetitionCount: Int = 0,
+        val easeFactor: Double = SrsScheduler.DEFAULT_EASE_FACTOR,
+        val lapses: Int = 0,
+        val totalReviews: Int = 0,
         val word: String,
         val question: String,
         val options: List<String>,
@@ -82,6 +86,8 @@ class QuizActivity : AppCompatActivity() {
     private var isCurrentAnswerEvaluated = false
     private var isTransitioningQuestion = false
     private var lastSelectedOptionText: String? = null
+    private var lastSrsSummaryText: String? = null
+    private var lastSrsWasPass: Boolean = true
 
     // Combo & XP tracking
     private var comboStreak = 0
@@ -155,6 +161,10 @@ class QuizActivity : AppCompatActivity() {
     private lateinit var rapidDefButtons: List<MaterialButton>
     private lateinit var cardExplanation: View
     private lateinit var tvExplanation: TextView
+    private lateinit var layoutSrsFeedback: View
+    private lateinit var tvSrsFeedbackHeader: TextView
+    private lateinit var tvSrsFeedbackDetail: TextView
+    private lateinit var btnSrsFeedbackInfo: View
     private lateinit var btnNextQuestion: MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -315,6 +325,10 @@ class QuizActivity : AppCompatActivity() {
 
         cardExplanation = findViewById(R.id.card_explanation)
         tvExplanation = findViewById(R.id.tv_explanation)
+        layoutSrsFeedback = findViewById(R.id.layout_srs_feedback)
+        tvSrsFeedbackHeader = findViewById(R.id.tv_srs_feedback_header)
+        tvSrsFeedbackDetail = findViewById(R.id.tv_srs_feedback_detail)
+        btnSrsFeedbackInfo = findViewById(R.id.btn_srs_feedback_info)
         btnNextQuestion = findViewById(R.id.btn_next_question)
     }
 
@@ -351,6 +365,16 @@ class QuizActivity : AppCompatActivity() {
 
         btnShowClue.setOnClickListener {
             handleShowClue()
+        }
+
+        btnSrsFeedbackInfo.setOnClickListener {
+            GabAIUtils.performHaptic(it, HapticFeedbackConstants.CLOCK_TICK)
+            GabAIDialogs.showSrsExplainerDialog(this, "student")
+        }
+
+        findViewById<View>(R.id.btn_srs_summary_info)?.setOnClickListener {
+            GabAIUtils.performHaptic(it, HapticFeedbackConstants.CLOCK_TICK)
+            GabAIDialogs.showSrsExplainerDialog(this, "student")
         }
     }
 
@@ -805,10 +829,23 @@ class QuizActivity : AppCompatActivity() {
                         }
                     }
 
+                    val docInterval = docs[i].getLong("interval")?.toInt() ?: 0
+                    val docRepetition = SrsScheduler.inferRepetition(
+                        docs[i].getLong("repetitionCount")?.toInt(),
+                        docInterval
+                    )
+                    val docEaseFactor = docs[i].getDouble("easeFactor") ?: SrsScheduler.DEFAULT_EASE_FACTOR
+                    val docLapses = docs[i].getLong("lapses")?.toInt() ?: 0
+                    val docTotalReviews = docs[i].getLong("totalReviews")?.toInt() ?: docRepetition
+
                     quizQueue.add(
                         QuizQuestionItem(
                             docId = docs[i].id,
-                            interval = docs[i].getLong("interval")?.toInt() ?: 1,
+                            interval = docInterval,
+                            repetitionCount = docRepetition,
+                            easeFactor = docEaseFactor,
+                            lapses = docLapses,
+                            totalReviews = docTotalReviews,
                             word = targetWord,
                             question = displayQuestion,
                             options = optionsList,
@@ -893,6 +930,7 @@ class QuizActivity : AppCompatActivity() {
         isTransitioningQuestion = false
         isCurrentAnswerEvaluated = false
         lastSelectedOptionText = null
+        lastSrsSummaryText = null
         currentActiveItem = quizQueue.removeAt(0)
         currentQuestionIndex++
 
@@ -907,6 +945,7 @@ class QuizActivity : AppCompatActivity() {
         updateSegmentedPills(currentQuestionIndex, totalQuestionsInSession)
 
         resetLifelineToolbar()
+        layoutSrsFeedback.visibility = View.GONE
         cardExplanation.visibility = View.GONE
         btnNextQuestion.visibility = View.GONE
 
@@ -1418,8 +1457,9 @@ class QuizActivity : AppCompatActivity() {
                 val clearDuration = System.currentTimeMillis() - rapidStartTime
                 AchievementManager.recordRapidClear(this, clearDuration)
                 bonusXP += 10
-                if (rapidDocId2.isNotBlank()) updateSRSMetadata(rapidDocId2, 1, true, clearDuration)
-                if (rapidDocId3.isNotBlank()) updateSRSMetadata(rapidDocId3, 1, true, clearDuration)
+                val perWordLatency = (clearDuration / 3L).coerceAtLeast(500L)
+                if (rapidDocId2.isNotBlank()) applySm2ForSnapshot(rapidDocId2, true, perWordLatency)
+                if (rapidDocId3.isNotBlank()) applySm2ForSnapshot(rapidDocId3, true, perWordLatency)
                 val summaryMatched = pairs.joinToString("; ") { "${it.first} ➔ ${it.second}" }
                 checkAnswer(summaryMatched, null, item, forceCorrect = true, customCorrectAnswer = summaryMatched)
             }
@@ -1534,8 +1574,22 @@ class QuizActivity : AppCompatActivity() {
         val cleanCorrect = (customCorrectAnswer ?: item.correct).replace("*", "").trim().removeSuffix(".")
         val isCorrect = forceCorrect ?: cleanSelected.equals(cleanCorrect, ignoreCase = true)
 
-        // 1. Audit Trail: Save with educational explanation
-        val resultItem = hashMapOf(
+        // Compute & persist SuperMemo SM-2 schedule with response-time fluency calibration
+        val srsOutcome = applySm2Schedule(
+            docId = item.docId,
+            currentRepetition = item.repetitionCount,
+            currentInterval = item.interval,
+            currentEaseFactor = item.easeFactor,
+            currentTotalReviews = item.totalReviews,
+            currentLapses = item.lapses,
+            isCorrect = isCorrect,
+            latency = responseTime
+        )
+        lastSrsSummaryText = srsOutcome.formatCompactSummary()
+        lastSrsWasPass = !srsOutcome.isShortLagRetry
+
+        // 1. Audit Trail: Save with educational explanation + SM-2 telemetry
+        val resultItem = hashMapOf<String, Any>(
             "question" to item.question,
             "targetWord" to item.word,
             "correctAnswer" to cleanCorrect,
@@ -1550,7 +1604,16 @@ class QuizActivity : AppCompatActivity() {
             "briefMeaning" to item.briefMeaning,
             "landmineSentence" to item.landmineSentence,
             "landmineFaultySegment" to item.landmineFaultySegment,
-            "landmineCorrection" to item.landmineCorrection
+            "landmineCorrection" to item.landmineCorrection,
+            "latencyMs" to responseTime,
+            "qualityQ" to srsOutcome.qualityQ,
+            "qualityLabel" to srsOutcome.qualityLabel,
+            "previousEaseFactor" to srsOutcome.previousEaseFactor,
+            "newEaseFactor" to srsOutcome.newEaseFactor,
+            "newRepetition" to srsOutcome.newRepetition,
+            "newIntervalDays" to srsOutcome.newIntervalDays,
+            "isShortLagRetry" to srsOutcome.isShortLagRetry,
+            "srsSummary" to srsOutcome.formatCompactSummary()
         )
         sessionResults.add(resultItem)
 
@@ -1584,8 +1647,6 @@ class QuizActivity : AppCompatActivity() {
                 AchievementManager.recordComboFlawless(this, comboStreak)
             }
 
-            updateSRSMetadata(item.docId, item.interval, true, responseTime)
-
             // Mint green success styling
             selectedBtn?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#ECFDF5"))
             selectedBtn?.strokeColor = ColorStateList.valueOf(Color.parseColor("#00B894"))
@@ -1606,7 +1667,6 @@ class QuizActivity : AppCompatActivity() {
                 // Double Down penalty: deduct 5 bonus XP (floored at 0)
                 bonusXP = (bonusXP - 5).coerceAtLeast(0)
             }
-            updateSRSMetadata(item.docId, item.interval, false, responseTime)
             GabAIUtils.performHaptic(selectedBtn ?: questionCard, HapticFeedbackConstants.REJECT)
 
             // Rose red error styling on selected button
@@ -1639,8 +1699,9 @@ class QuizActivity : AppCompatActivity() {
         // Save progress immediately after evaluating answer
         saveCurrentSession()
 
-        // 3. Reveal Educational Insight Pill
+        // 3. Reveal Educational Insight Pill + Live SM-2 Scheduling Strip
         tvExplanation.text = item.explanation
+        renderSrsFeedbackStrip(lastSrsSummaryText, lastSrsWasPass)
         cardExplanation.alpha = 0f
         cardExplanation.visibility = View.VISIBLE
         cardExplanation.animate().alpha(1f).setDuration(200).start()
@@ -1750,39 +1811,74 @@ class QuizActivity : AppCompatActivity() {
     }
 
     // ========================================================================
-    // SPACED REPETITION MATH
+    // SPACED REPETITION MATH (SUPERMEMO SM-2 + LATENCY FLUENCY CALIBRATION)
     // ========================================================================
-    private fun updateSRSMetadata(docId: String, currentInterval: Int, isCorrect: Boolean, latency: Long) {
-        val userId = auth.currentUser?.uid ?: return
-        if (docId.isBlank()) return
-        val newInterval: Int
-        val nextReviewDate: Long
-
-        if (!isCorrect) {
-            newInterval = 1
-            // HAUNTING: Review this word again in 30 seconds
-            nextReviewDate = System.currentTimeMillis() + (30 * 1000)
-        } else {
-            val intervalStep = when (currentInterval) {
-                1 -> 2
-                2 -> 4
-                4 -> 7
-                7 -> 14
-                else -> (currentInterval * 1.8).toInt().coerceAtLeast(currentInterval + 1)
-            }
-            newInterval = if (latency < 4000) (intervalStep * 1.3).toInt().coerceAtLeast(intervalStep + 1) else intervalStep
-            // Escalating review interval: in progressive days
-            nextReviewDate = System.currentTimeMillis() + (newInterval * 24L * 60 * 60 * 1000)
+    private fun renderSrsFeedbackStrip(summaryText: String?, isPass: Boolean) {
+        if (summaryText.isNullOrBlank()) {
+            layoutSrsFeedback.visibility = View.GONE
+            return
         }
+        val bgColor = if (isPass) "#ECFDF5" else "#FEF2F2"
+        val headerColor = if (isPass) "#047857" else "#BE123C"
+        val detailColor = if (isPass) "#065F46" else "#991B1B"
 
-        val updates = hashMapOf(
-            "interval" to newInterval,
-            "nextReview" to nextReviewDate
+        layoutSrsFeedback.backgroundTintList = ColorStateList.valueOf(Color.parseColor(bgColor))
+        tvSrsFeedbackHeader.setTextColor(Color.parseColor(headerColor))
+        tvSrsFeedbackHeader.text = if (isPass) "🧠 SM-2 SCHEDULE UPDATED" else "🧠 SM-2 SHORT-LAG RECOVERY"
+        tvSrsFeedbackDetail.setTextColor(Color.parseColor(detailColor))
+        tvSrsFeedbackDetail.text = summaryText
+        layoutSrsFeedback.visibility = View.VISIBLE
+    }
+
+    private fun applySm2ForSnapshot(docId: String, isCorrect: Boolean, latency: Long) {
+        val snap = sessionDocSnapshots.find { it.id == docId }
+        val interval = snap?.getLong("interval")?.toInt() ?: 0
+        val rep = SrsScheduler.inferRepetition(snap?.getLong("repetitionCount")?.toInt(), interval)
+        val ef = snap?.getDouble("easeFactor") ?: SrsScheduler.DEFAULT_EASE_FACTOR
+        val totalReviews = snap?.getLong("totalReviews")?.toInt() ?: rep
+        val lapses = snap?.getLong("lapses")?.toInt() ?: 0
+        applySm2Schedule(docId, rep, interval, ef, totalReviews, lapses, isCorrect, latency)
+    }
+
+    private fun applySm2Schedule(
+        docId: String,
+        currentRepetition: Int,
+        currentInterval: Int,
+        currentEaseFactor: Double,
+        currentTotalReviews: Int,
+        currentLapses: Int,
+        isCorrect: Boolean,
+        latency: Long
+    ): SrsScheduler.SrsReviewOutcome {
+        val now = System.currentTimeMillis()
+        val outcome = SrsScheduler.computeNextSchedule(
+            currentRepetition = currentRepetition,
+            currentIntervalDays = currentInterval,
+            currentEaseFactor = currentEaseFactor,
+            isCorrect = isCorrect,
+            latencyMs = latency,
+            nowMs = now
         )
 
-        db.collection("users").document(userId)
-            .collection("history").document(docId)
-            .update(updates as Map<String, Any>)
+        val userId = auth.currentUser?.uid
+        if (!userId.isNullOrBlank() && docId.isNotBlank()) {
+            val updates = hashMapOf<String, Any>(
+                "interval" to outcome.newIntervalDays,
+                "nextReview" to outcome.nextReviewTimestamp,
+                "repetitionCount" to outcome.newRepetition,
+                "easeFactor" to outcome.newEaseFactor,
+                "lastQualityQ" to outcome.qualityQ,
+                "lastLatencyMs" to outcome.latencyMs,
+                "totalReviews" to (currentTotalReviews + 1),
+                "lapses" to if (isCorrect) currentLapses else (currentLapses + 1),
+                "lastReviewedAt" to now
+            )
+
+            db.collection("users").document(userId)
+                .collection("history").document(docId)
+                .update(updates)
+        }
+        return outcome
     }
 
     // ========================================================================
@@ -1791,6 +1887,9 @@ class QuizActivity : AppCompatActivity() {
     private fun showFinalResults() {
         val userId = auth.currentUser?.uid
         clearSavedSession(userId)
+        if (!userId.isNullOrBlank()) {
+            SrsTelemetrySync.syncForUser(userId)
+        }
 
         totalXPEarned = (baseXP + comboXP + bonusXP).coerceAtMost(300)
         if (XPManager.canEarnXP(this)) {
@@ -1798,7 +1897,7 @@ class QuizActivity : AppCompatActivity() {
         }
         QuestManager.addProgress(this, QuestManager.QUEST_QUIZ)
 
-        // Save session with explanations to quiz_history
+        // Save session with explanations + SM-2 telemetry to quiz_history
         if (userId != null && sessionResults.isNotEmpty()) {
             val historyData = hashMapOf(
                 "quizType" to "recall",
@@ -1842,11 +1941,93 @@ class QuizActivity : AppCompatActivity() {
         tvXpTotal.text = "+$totalXPEarned XP Earned!"
         tvXpDetails.text = "Base: +$baseXP XP • Combos: +$comboXP XP • Bonuses: +$bonusXP XP"
 
+        populateSrsSessionRecap()
+
         val btnRestart = findViewById<Button>(R.id.btn_restart)
         btnRestart.text = "Back to Home"
         btnRestart.setOnClickListener { navigateBackToHome() }
 
         resultView.visibility = View.VISIBLE
+    }
+
+    private fun populateSrsSessionRecap() {
+        val summaryCard = findViewById<View>(R.id.layout_srs_session_summary) ?: return
+        val container = findViewById<LinearLayout>(R.id.container_srs_session_items) ?: return
+        container.removeAllViews()
+
+        if (sessionResults.isEmpty()) {
+            summaryCard.visibility = View.GONE
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        for ((index, res) in sessionResults.withIndex()) {
+            val word = res["targetWord"]?.toString()?.ifBlank { "Word" } ?: "Word"
+            val isCorrect = res["isCorrect"] == true
+            val qGrade = (res["qualityQ"] as? Number)?.toInt() ?: if (isCorrect) 4 else 1
+            val latencyMs = (res["latencyMs"] as? Number)?.toLong() ?: 0L
+            val newEf = (res["newEaseFactor"] as? Number)?.toDouble() ?: SrsScheduler.DEFAULT_EASE_FACTOR
+            val newInterval = (res["newIntervalDays"] as? Number)?.toInt() ?: 1
+            val newRep = (res["newRepetition"] as? Number)?.toInt() ?: 0
+            val isRetry = res["isShortLagRetry"] == true
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                val vPad = (6 * density).toInt()
+                setPadding(0, vPad, 0, vPad)
+            }
+
+            val leftCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val tvWord = TextView(this).apply {
+                text = word
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor("#0F172A"))
+            }
+            val efStr = String.format(java.util.Locale.US, "%.2f", newEf)
+            val speedStr = SrsScheduler.formatLatency(latencyMs)
+            val tvSub = TextView(this).apply {
+                text = "q=$qGrade ($speedStr) • EF $efStr • Rep $newRep"
+                textSize = 11f
+                setTextColor(Color.parseColor("#64748B"))
+            }
+            leftCol.addView(tvWord)
+            leftCol.addView(tvSub)
+
+            val nextBadge = TextView(this).apply {
+                text = when {
+                    isRetry -> "Retry 30s"
+                    newInterval == 1 -> "Next: 1d"
+                    else -> "Next: ${newInterval}d"
+                }
+                textSize = 11f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(if (isRetry) "#BE123C" else if (newInterval >= SrsScheduler.MASTERED_MIN_INTERVAL_DAYS) "#047857" else "#4338CA"))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10f * density
+                    setColor(Color.parseColor(if (isRetry) "#FFE4E6" else if (newInterval >= SrsScheduler.MASTERED_MIN_INTERVAL_DAYS) "#D1FAE5" else "#EEF2FF"))
+                }
+                val hp = (9 * density).toInt()
+                val vp = (4 * density).toInt()
+                setPadding(hp, vp, hp, vp)
+            }
+
+            row.addView(leftCol)
+            row.addView(nextBadge)
+            container.addView(row)
+
+            if (index < sessionResults.lastIndex) {
+                container.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt())
+                    setBackgroundColor(Color.parseColor("#E2E8F0"))
+                })
+            }
+        }
+        summaryCard.visibility = View.VISIBLE
     }
 
     // ========================================================================
@@ -1882,6 +2063,8 @@ class QuizActivity : AppCompatActivity() {
             sessionJson.put("isClueRevealed", isClueRevealed)
             sessionJson.put("impostorCorrectCardIsA", impostorCorrectCardIsA)
             sessionJson.put("lastSelectedOptionText", lastSelectedOptionText ?: "")
+            sessionJson.put("lastSrsSummaryText", lastSrsSummaryText ?: "")
+            sessionJson.put("lastSrsWasPass", lastSrsWasPass)
 
             currentActiveItem?.let { item ->
                 sessionJson.put("currentActiveItem", itemToJson(item))
@@ -1909,6 +2092,10 @@ class QuizActivity : AppCompatActivity() {
         return JSONObject().apply {
             put("docId", item.docId)
             put("interval", item.interval)
+            put("repetitionCount", item.repetitionCount)
+            put("easeFactor", item.easeFactor)
+            put("lapses", item.lapses)
+            put("totalReviews", item.totalReviews)
             put("word", item.word)
             put("question", item.question)
             put("correct", item.correct)
@@ -1976,7 +2163,11 @@ class QuizActivity : AppCompatActivity() {
         }
         return QuizQuestionItem(
             docId = qObj.optString("docId", ""),
-            interval = qObj.optInt("interval", 1),
+            interval = qObj.optInt("interval", 0),
+            repetitionCount = qObj.optInt("repetitionCount", 0),
+            easeFactor = qObj.optDouble("easeFactor", SrsScheduler.DEFAULT_EASE_FACTOR),
+            lapses = qObj.optInt("lapses", 0),
+            totalReviews = qObj.optInt("totalReviews", 0),
             word = qObj.optString("word", ""),
             question = qObj.optString("question", ""),
             options = opts,
@@ -2026,6 +2217,8 @@ class QuizActivity : AppCompatActivity() {
             isClueRevealed = sessionJson.optBoolean("isClueRevealed", false)
             impostorCorrectCardIsA = sessionJson.optBoolean("impostorCorrectCardIsA", true)
             lastSelectedOptionText = sessionJson.optString("lastSelectedOptionText", "").takeIf { it.isNotBlank() }
+            lastSrsSummaryText = sessionJson.optString("lastSrsSummaryText", "").takeIf { it.isNotBlank() }
+            lastSrsWasPass = sessionJson.optBoolean("lastSrsWasPass", true)
 
             sessionResults.clear()
             val resArr = sessionJson.optJSONArray("sessionResults")
@@ -2096,6 +2289,7 @@ class QuizActivity : AppCompatActivity() {
             btnNextQuestion.visibility = View.VISIBLE
             cardExplanation.visibility = View.VISIBLE
             tvExplanation.text = item.explanation
+            renderSrsFeedbackStrip(lastSrsSummaryText, lastSrsWasPass)
             layoutLifelines.visibility = View.GONE
 
             if (item.mechanic == MechanicType.GRAMMAR_LANDMINE) {

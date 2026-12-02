@@ -97,6 +97,14 @@ class HelpActivity : AppCompatActivity() {
             R.drawable.ic_menu_book,
             Color.parseColor("#7C3AED"),
             Color.parseColor("#EDE9FE")
+        ),
+        HelpGuide(
+            "srs_explainer_student",
+            "How Spaced Repetition (SM-2) Works",
+            "See how quiz speed and accuracy schedule your 1d → 6d → 15d+ vocabulary reviews",
+            R.drawable.ic_psychology,
+            Color.parseColor("#059669"),
+            Color.parseColor("#D1FAE5")
         )
     )
 
@@ -140,6 +148,14 @@ class HelpActivity : AppCompatActivity() {
             R.drawable.ic_insights,
             Color.parseColor("#7C3AED"),
             Color.parseColor("#EDE9FE")
+        ),
+        HelpGuide(
+            "srs_explainer_teacher",
+            "Spaced Repetition (SM-2) Metrics",
+            "Interpret Ease Factor (EF), recall latency, and class challenging words",
+            R.drawable.ic_psychology,
+            Color.parseColor("#059669"),
+            Color.parseColor("#D1FAE5")
         )
     )
 
@@ -195,7 +211,11 @@ class HelpActivity : AppCompatActivity() {
 
         rvHelpItems.layoutManager = LinearLayoutManager(this)
         adapter = HelpGuidesAdapter { guide ->
-            GabAIDialogs.showQuestNavigationDialog(this, guide.questKey)
+            when (guide.questKey) {
+                "srs_explainer_student" -> GabAIDialogs.showSrsExplainerDialog(this, "student")
+                "srs_explainer_teacher" -> GabAIDialogs.showSrsExplainerDialog(this, "teacher")
+                else -> GabAIDialogs.showQuestNavigationDialog(this, guide.questKey)
+            }
         }
         rvHelpItems.adapter = adapter
 
